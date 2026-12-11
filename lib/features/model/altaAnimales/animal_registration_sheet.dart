@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../animales/animal_mutation_error.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -8,6 +9,10 @@ import 'package:rancho/features/model/altaAnimales/bracelet_assignment.dart';
 import 'package:rancho/features/model/altaAnimales/registrar_alta_animales_input.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/supabase/native_mutation_failure.dart';
+import '../../../../core/extensions/localization_extension.dart';
+import 'package:rancho/features/animales/group_meat_admission.dart';
+import 'package:rancho/features/animales/group_meat_providers.dart';
 import '../../../../shared/widgets/compact_form_controls.dart';
 
 const _visibleAvailableBraceletLimit = 10;
@@ -42,6 +47,8 @@ class _AnimalRegistrationSheetState
   final _costController = TextEditingController();
   final _notesController = TextEditingController();
   final _singleBraceletController = TextEditingController();
+  final _individualCostsController = TextEditingController();
+  GroupMeatAdmission? _pendingNativeAdmission;
 
   late int _quantity;
   late DateTime _date;
@@ -83,6 +90,7 @@ class _AnimalRegistrationSheetState
     _costController.dispose();
     _notesController.dispose();
     _singleBraceletController.dispose();
+    _individualCostsController.dispose();
     super.dispose();
   }
 
@@ -94,6 +102,14 @@ class _AnimalRegistrationSheetState
     final tiposAdquisicionAsync = ref.watch(
       tiposAdquisicionProvider(widget.granjaId),
     );
+    final l10n = context.l10n;
+    final nativeAdmission =
+        !_isEditMode &&
+        _grupoId != null &&
+        (propositosAsync.value ?? []).any(
+          (item) => item.id == _propositoId && item.calculationCode == 'carne',
+        );
+    ref.watch(groupMeatMutationProvider(widget.granjaId));
 
     final availableAsync = _tipoAnimalId == null
         ? const AsyncValue<List<int>>.data([])
@@ -169,258 +185,291 @@ class _AnimalRegistrationSheetState
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Center(
-                      child: Container(
-                        width: 42,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: widget.isDark
-                              ? AppColors.border1lg
-                              : AppColors.border1,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Text(
-                      _isEditMode
-                          ? 'Editar alta'
-                          : _isSingleMode
-                          ? 'Nueva alta de animal'
-                          : 'Nueva alta múltiple',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: widget.isDark
-                            ? AppColors.textPrimary
-                            : AppColors.textPrimaryLg,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _isEditMode
-                          ? 'Puedes actualizar el alta; los campos compartidos se sincronizan con los animales vinculados.'
-                          : 'Registra el alta primero y luego los animales vinculados.',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: widget.isDark
-                            ? AppColors.textSecondary
-                            : AppColors.textSecondaryLg,
-                      ),
-                    ),
-                    if (_errorText != null) ...[
-                      const SizedBox(height: 16),
-                      _ErrorBanner(message: _errorText!),
-                    ],
-                    const SizedBox(height: 18),
-                    if (_isEditMode)
-                      _CatalogStatusField(
-                        labelText: 'Tipo de animal',
-                        valueText: selectedTipoName,
-                        helperText:
-                            'Bloqueado para evitar inconsistencias con los animales existentes.',
-                        isLoading: shouldHoldTipoDropdown,
-                      )
-                    else
-                      tiposAsync.when(
-                        loading: () => const LinearProgressIndicator(),
-                        error: (error, _) => Text('Error: $error'),
-                        data: (tipos) => CompactDropdownFormField<String>(
-                          key: const Key('animal-type-field'),
-                          dropdownKey: const Key('animal-type-dropdown'),
-                          label: 'Tipo de animal',
-                          value: tipoFieldValue,
-                          items: tipos.map((tipo) => tipo.id).toList(),
-                          itemLabelBuilder: (id) =>
-                              tipos.firstWhere((tipo) => tipo.id == id).nombre,
-                          itemKeyBuilder: (id) => Key('animal-type-option-$id'),
-                          hintText: 'Selecciona un tipo',
-                          onChanged: _isEditMode
-                              ? null
-                              : (value) {
-                                  setState(() {
-                                    _tipoAnimalId = value;
-                                    _grupoId = null;
-                                    _assignment = null;
-                                    _useSingleBracelet = false;
-                                    _braceletPanelEnabled = false;
-                                    _singleBraceletController.clear();
-                                    _manualBraceletController.clear();
-                                  });
-                                },
-                          validator: (value) =>
-                              value == null ? 'Selecciona un tipo' : null,
-                          helperText: _isEditMode
-                              ? 'Bloqueado para evitar inconsistencias con los animales existentes.'
-                              : null,
-                        ),
-                      ),
-                    const SizedBox(height: 14),
-                    if (_isEditMode)
-                      _CatalogStatusField(
-                        labelText: 'Grupo',
-                        valueText: selectedGrupoName,
-                        helperText: _grupoId == null
-                            ? 'Esta alta quedó registrada sin grupo.'
-                            : 'Editar el grupo desde el alta no es seguro porque no mueve los animales vinculados.',
-                        isLoading: shouldHoldGrupoDropdown && _grupoId != null,
-                      )
-                    else
-                      CompactDropdownFormField<String?>(
-                        key: const Key('animal-group-field'),
-                        dropdownKey: const Key('animal-group-dropdown'),
-                        label: 'Grupo',
-                        value: grupoFieldValue,
-                        items: <String?>[
-                          null,
-                          ...grupos.map((grupo) => grupo.id),
-                        ],
-                        itemLabelBuilder: (id) => id == null
-                            ? 'Sin grupo'
-                            : grupos
-                                  .firstWhere((grupo) => grupo.id == id)
+                    IgnorePointer(
+                      ignoring: _pendingNativeAdmission != null || _saving,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 42,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: widget.isDark
+                                    ? AppColors.border1lg
+                                    : AppColors.border1,
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+                          Text(
+                            _isEditMode
+                                ? 'Editar alta'
+                                : _isSingleMode
+                                ? 'Nueva alta de animal'
+                                : 'Nueva alta múltiple',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: widget.isDark
+                                  ? AppColors.textPrimary
+                                  : AppColors.textPrimaryLg,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _isEditMode
+                                ? 'Puedes actualizar el alta; los campos compartidos se sincronizan con los animales vinculados.'
+                                : 'Registra el alta primero y luego los animales vinculados.',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: widget.isDark
+                                  ? AppColors.textSecondary
+                                  : AppColors.textSecondaryLg,
+                            ),
+                          ),
+                          if (_errorText != null) ...[
+                            const SizedBox(height: 16),
+                            _ErrorBanner(message: _errorText!),
+                          ],
+                          if (nativeAdmission)
+                            Text(l10n.groupMeatAdmissionScope),
+                          if (_pendingNativeAdmission != null)
+                            Text(l10n.groupMeatPendingRetry),
+                          const SizedBox(height: 18),
+                          if (_isEditMode)
+                            _CatalogStatusField(
+                              labelText: 'Tipo de animal',
+                              valueText: selectedTipoName,
+                              helperText:
+                                  'Bloqueado para evitar inconsistencias con los animales existentes.',
+                              isLoading: shouldHoldTipoDropdown,
+                            )
+                          else
+                            tiposAsync.when(
+                              loading: () => const LinearProgressIndicator(),
+                              error: (error, _) => Text('Error: $error'),
+                              data: (tipos) => CompactDropdownFormField<String>(
+                                key: const Key('animal-type-field'),
+                                dropdownKey: const Key('animal-type-dropdown'),
+                                label: 'Tipo de animal',
+                                value: tipoFieldValue,
+                                items: tipos.map((tipo) => tipo.id).toList(),
+                                itemLabelBuilder: (id) => tipos
+                                    .firstWhere((tipo) => tipo.id == id)
+                                    .nombre,
+                                itemKeyBuilder: (id) =>
+                                    Key('animal-type-option-$id'),
+                                hintText: 'Selecciona un tipo',
+                                onChanged: _isEditMode
+                                    ? null
+                                    : (value) {
+                                        setState(() {
+                                          _tipoAnimalId = value;
+                                          _grupoId = null;
+                                          _assignment = null;
+                                          _useSingleBracelet = false;
+                                          _braceletPanelEnabled = false;
+                                          _singleBraceletController.clear();
+                                          _manualBraceletController.clear();
+                                        });
+                                      },
+                                validator: (value) =>
+                                    value == null ? 'Selecciona un tipo' : null,
+                                helperText: _isEditMode
+                                    ? 'Bloqueado para evitar inconsistencias con los animales existentes.'
+                                    : null,
+                              ),
+                            ),
+                          const SizedBox(height: 14),
+                          if (_isEditMode)
+                            _CatalogStatusField(
+                              labelText: 'Grupo',
+                              valueText: selectedGrupoName,
+                              helperText: _grupoId == null
+                                  ? 'Esta alta quedó registrada sin grupo.'
+                                  : 'Editar el grupo desde el alta no es seguro porque no mueve los animales vinculados.',
+                              isLoading:
+                                  shouldHoldGrupoDropdown && _grupoId != null,
+                            )
+                          else
+                            CompactDropdownFormField<String?>(
+                              key: const Key('animal-group-field'),
+                              dropdownKey: const Key('animal-group-dropdown'),
+                              label: 'Grupo',
+                              value: grupoFieldValue,
+                              items: <String?>[
+                                null,
+                                ...grupos.map((grupo) => grupo.id),
+                              ],
+                              itemLabelBuilder: (id) => id == null
+                                  ? 'Sin grupo'
+                                  : grupos
+                                        .firstWhere((grupo) => grupo.id == id)
+                                        .nombre,
+                              itemKeyBuilder: (id) => Key(
+                                id == null
+                                    ? 'animal-group-option-none'
+                                    : 'animal-group-option-$id',
+                              ),
+                              hintText: 'Selecciona un grupo',
+                              onChanged: _tipoAnimalId == null || _isEditMode
+                                  ? null
+                                  : (value) => setState(() => _grupoId = value),
+                              helperText: _isEditMode
+                                  ? 'Editar el grupo desde el alta no es seguro porque no mueve los animales vinculados.'
+                                  : _grupoId != null &&
+                                        !hasGrupoSeleccionado &&
+                                        gruposAsync.hasValue
+                                  ? 'El grupo actual ya no está disponible en el catálogo, pero se conserva hasta que guardes.'
+                                  : null,
+                            ),
+                          const SizedBox(height: 14),
+                          propositosAsync.when(
+                            loading: () => const LinearProgressIndicator(),
+                            error: (error, _) => Text('Error: $error'),
+                            data: (items) => CompactDropdownFormField<String>(
+                              key: const Key('animal-purpose-field'),
+                              dropdownKey: const Key('animal-purpose-dropdown'),
+                              label: 'Propósito',
+                              value: _propositoId,
+                              items: items.map((item) => item.id).toList(),
+                              itemLabelBuilder: (id) => items
+                                  .firstWhere((item) => item.id == id)
                                   .nombre,
-                        itemKeyBuilder: (id) => Key(
-                          id == null
-                              ? 'animal-group-option-none'
-                              : 'animal-group-option-$id',
-                        ),
-                        hintText: 'Selecciona un grupo',
-                        onChanged: _tipoAnimalId == null || _isEditMode
-                            ? null
-                            : (value) => setState(() => _grupoId = value),
-                        helperText: _isEditMode
-                            ? 'Editar el grupo desde el alta no es seguro porque no mueve los animales vinculados.'
-                            : _grupoId != null &&
-                                  !hasGrupoSeleccionado &&
-                                  gruposAsync.hasValue
-                            ? 'El grupo actual ya no está disponible en el catálogo, pero se conserva hasta que guardes.'
-                            : null,
-                      ),
-                    const SizedBox(height: 14),
-                    propositosAsync.when(
-                      loading: () => const LinearProgressIndicator(),
-                      error: (error, _) => Text('Error: $error'),
-                      data: (items) => CompactDropdownFormField<String>(
-                        key: const Key('animal-purpose-field'),
-                        dropdownKey: const Key('animal-purpose-dropdown'),
-                        label: 'Propósito',
-                        value: _propositoId,
-                        items: items.map((item) => item.id).toList(),
-                        itemLabelBuilder: (id) =>
-                            items.firstWhere((item) => item.id == id).nombre,
-                        itemKeyBuilder: (id) =>
-                            Key('animal-purpose-option-$id'),
-                        hintText: 'Selecciona un propósito',
-                        onChanged: (value) =>
-                            setState(() => _propositoId = value),
-                        validator: (value) =>
-                            value == null ? 'Selecciona un propósito' : null,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    tiposAdquisicionAsync.when(
-                      loading: () => const LinearProgressIndicator(),
-                      error: (error, _) => Text('Error: $error'),
-                      data: (items) => CompactDropdownFormField<String>(
-                        key: const Key('animal-acquisition-field'),
-                        dropdownKey: const Key('animal-acquisition-dropdown'),
-                        label: 'Tipo de adquisición',
-                        value: _tipoAdquisicionId,
-                        items: items.map((item) => item.id).toList(),
-                        itemLabelBuilder: (id) =>
-                            items.firstWhere((item) => item.id == id).nombre,
-                        itemKeyBuilder: (id) =>
-                            Key('animal-acquisition-option-$id'),
-                        hintText: 'Selecciona una adquisición',
-                        onChanged: (value) =>
-                            setState(() => _tipoAdquisicionId = value),
-                        validator: (value) =>
-                            value == null ? 'Selecciona una adquisición' : null,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    _QuantityField(
-                      quantity: _quantity,
-                      onDecrement: _isEditMode
-                          ? null
-                          : _quantity > 1
-                          ? () => _setQuantity(_quantity - 1)
-                          : null,
-                      onIncrement: _isEditMode
-                          ? null
-                          : () => _setQuantity(_quantity + 1),
-                      helperText: _isEditMode
-                          ? 'La cantidad no se puede editar aquí porque cambiaría los animales ya creados.'
-                          : null,
-                    ),
-                    const SizedBox(height: 14),
-                    CompactDateField(
-                      key: const Key('animal-date-field'),
-                      label: 'Fecha de alta',
-                      value: _date,
-                      onTap: _pickDate,
-                      formatter: (value) =>
-                          DateFormat("d 'de' MMMM yyyy").format(value),
-                    ),
-                    const SizedBox(height: 18),
-                    if (_isEditMode)
-                      _LockedAltaFieldCard(
-                        isDark: widget.isDark,
-                        title: 'Brazaletes y animales vinculados',
-                        message:
-                            'Los brazaletes, la cantidad y el tipo de animal permanecen bloqueados en la edición del alta para no desalinear los ejemplares ya registrados.',
-                        details: [
-                          'Tipo: $selectedTipoName',
-                          'Grupo: $selectedGrupoName',
+                              itemKeyBuilder: (id) =>
+                                  Key('animal-purpose-option-$id'),
+                              hintText: 'Selecciona un propósito',
+                              onChanged: (value) =>
+                                  setState(() => _propositoId = value),
+                              validator: (value) => value == null
+                                  ? 'Selecciona un propósito'
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          tiposAdquisicionAsync.when(
+                            loading: () => const LinearProgressIndicator(),
+                            error: (error, _) => Text('Error: $error'),
+                            data: (items) => CompactDropdownFormField<String>(
+                              key: const Key('animal-acquisition-field'),
+                              dropdownKey: const Key(
+                                'animal-acquisition-dropdown',
+                              ),
+                              label: 'Tipo de adquisición',
+                              value: _tipoAdquisicionId,
+                              items: items.map((item) => item.id).toList(),
+                              itemLabelBuilder: (id) => items
+                                  .firstWhere((item) => item.id == id)
+                                  .nombre,
+                              itemKeyBuilder: (id) =>
+                                  Key('animal-acquisition-option-$id'),
+                              hintText: 'Selecciona una adquisición',
+                              onChanged: (value) =>
+                                  setState(() => _tipoAdquisicionId = value),
+                              validator: (value) => value == null
+                                  ? 'Selecciona una adquisición'
+                                  : null,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _QuantityField(
+                            quantity: _quantity,
+                            onDecrement: _isEditMode
+                                ? null
+                                : _quantity > 1
+                                ? () => _setQuantity(_quantity - 1)
+                                : null,
+                            onIncrement: _isEditMode
+                                ? null
+                                : () => _setQuantity(_quantity + 1),
+                            helperText: _isEditMode
+                                ? 'La cantidad no se puede editar aquí porque cambiaría los animales ya creados.'
+                                : null,
+                          ),
+                          const SizedBox(height: 14),
+                          CompactDateField(
+                            key: const Key('animal-date-field'),
+                            label: 'Fecha de alta',
+                            value: _date,
+                            onTap: _pickDate,
+                            formatter: (value) =>
+                                DateFormat("d 'de' MMMM yyyy").format(value),
+                          ),
+                          const SizedBox(height: 18),
+                          if (_isEditMode)
+                            _LockedAltaFieldCard(
+                              isDark: widget.isDark,
+                              title: 'Brazaletes y animales vinculados',
+                              message:
+                                  'Los brazaletes, la cantidad y el tipo de animal permanecen bloqueados en la edición del alta para no desalinear los ejemplares ya registrados.',
+                              details: [
+                                'Tipo: $selectedTipoName',
+                                'Grupo: $selectedGrupoName',
+                              ],
+                            )
+                          else
+                            availableAsync.when(
+                              loading: () => const LinearProgressIndicator(),
+                              error: (error, _) => Text('Error: $error'),
+                              data: (available) =>
+                                  _buildBraceletSection(available),
+                            ),
+                          const SizedBox(height: 18),
+                          CompactLabeledField(
+                            label: 'Proveedor (opcional)',
+                            child: TextFormField(
+                              key: const Key('animal-provider-field'),
+                              controller: _providerController,
+                              decoration: compactInputDecoration(context),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          CompactLabeledField(
+                            label: 'Costo total (opcional)',
+                            child: TextFormField(
+                              key: const Key('animal-cost-field'),
+                              controller: _costController,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                              decoration: compactInputDecoration(context),
+                              validator: (value) {
+                                if (value == null || value.trim().isEmpty) {
+                                  return null;
+                                }
+                                return double.tryParse(
+                                          value.trim().replaceAll(',', '.'),
+                                        ) ==
+                                        null
+                                    ? 'Ingresa un número válido'
+                                    : null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          CompactLabeledField(
+                            label: 'Notas (opcional)',
+                            child: TextFormField(
+                              key: const Key('animal-notes-field'),
+                              controller: _notesController,
+                              maxLines: 3,
+                              decoration: compactInputDecoration(context),
+                            ),
+                          ),
+                          if (nativeAdmission)
+                            TextFormField(
+                              controller: _individualCostsController,
+                              readOnly: _pendingNativeAdmission != null,
+                              maxLines: 3,
+                              decoration: InputDecoration(
+                                labelText: l10n.groupMeatIndividualCosts,
+                              ),
+                            ),
                         ],
-                      )
-                    else
-                      availableAsync.when(
-                        loading: () => const LinearProgressIndicator(),
-                        error: (error, _) => Text('Error: $error'),
-                        data: (available) => _buildBraceletSection(available),
-                      ),
-                    const SizedBox(height: 18),
-                    CompactLabeledField(
-                      label: 'Proveedor (opcional)',
-                      child: TextFormField(
-                        key: const Key('animal-provider-field'),
-                        controller: _providerController,
-                        decoration: compactInputDecoration(context),
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    CompactLabeledField(
-                      label: 'Costo total (opcional)',
-                      child: TextFormField(
-                        key: const Key('animal-cost-field'),
-                        controller: _costController,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: compactInputDecoration(context),
-                        validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
-                            return null;
-                          }
-                          return double.tryParse(
-                                    value.trim().replaceAll(',', '.'),
-                                  ) ==
-                                  null
-                              ? 'Ingresa un número válido'
-                              : null;
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    CompactLabeledField(
-                      label: 'Notas (opcional)',
-                      child: TextFormField(
-                        key: const Key('animal-notes-field'),
-                        controller: _notesController,
-                        maxLines: 3,
-                        decoration: compactInputDecoration(context),
                       ),
                     ),
                     const SizedBox(height: 22),
@@ -823,6 +872,11 @@ class _AnimalRegistrationSheetState
   }
 
   Future<void> _save() async {
+    if (_saving) return;
+    if (_pendingNativeAdmission case final pending?) {
+      await _submitNative(pending);
+      return;
+    }
     final formValid = _formKey.currentState?.validate() ?? false;
     if (!formValid) {
       return;
@@ -857,6 +911,48 @@ class _AnimalRegistrationSheetState
           ? null
           : _providerController.text.trim();
 
+      final nativeAdmission =
+          !_isEditMode &&
+          _grupoId != null &&
+          (ref.read(propositosProvider(widget.granjaId)).value ?? []).any(
+            (item) =>
+                item.id == _propositoId && item.calculationCode == 'carne',
+          );
+      if (nativeAdmission) {
+        GroupMeatAdmission request;
+        try {
+          final individual = _individualCostsController.text.trim();
+          request = GroupMeatAdmission.create(
+            farmId: widget.granjaId,
+            groupId: _grupoId!,
+            typeId: _tipoAnimalId!,
+            purposeId: _propositoId!,
+            acquisitionTypeId: _tipoAdquisicionId!,
+            acquiredOn: _date,
+            quantity: _quantity,
+            bracelets: bracelets,
+            totalCost: _costController.text.trim().isEmpty
+                ? null
+                : _costController.text.trim().replaceAll(',', '.'),
+            individualCosts: individual.isEmpty
+                ? null
+                : individual
+                      .split('\n')
+                      .map((value) => value.trim().replaceAll(',', '.'))
+                      .toList(),
+            supplier: provider,
+            notes: notes,
+          );
+        } on ArgumentError {
+          if (context.mounted) {
+            setState(() => _errorText = context.l10n.groupMeatCostError);
+          }
+          return;
+        }
+        _pendingNativeAdmission = request;
+        await _submitNative(request);
+        return;
+      }
       final repository = ref.read(animalesRepositoryProvider);
       if (_isEditMode) {
         await repository.actualizarAlta(
@@ -902,16 +998,40 @@ class _AnimalRegistrationSheetState
         Navigator.of(context).pop();
       }
     } catch (error) {
-      setState(
-        () => _errorText = _isEditMode
-            ? 'No se pudo actualizar el alta: $error'
-            : 'No se pudo registrar el alta: $error',
-      );
-      debugPrint('$error');
+      setState(() => _errorText = animalMutationError(error, context.l10n));
     } finally {
       if (mounted) {
         setState(() => _saving = false);
       }
+    }
+  }
+
+  Future<void> _submitNative(GroupMeatAdmission request) async {
+    final modalContext = context;
+    setState(() {
+      _saving = true;
+      _errorText = null;
+    });
+    try {
+      await ref
+          .read(groupMeatMutationProvider(widget.granjaId).notifier)
+          .admit(request);
+      if (!modalContext.mounted) return;
+      Navigator.of(modalContext).pop();
+    } on GroupMeatBaselineRequired {
+      if (!modalContext.mounted) return;
+      setState(() {
+        _pendingNativeAdmission = null;
+        _errorText = modalContext.l10n.groupMeatBaselineRequired;
+      });
+    } catch (error) {
+      if (!modalContext.mounted) return;
+      setState(() {
+        if (isConfirmedNativeRejection(error)) _pendingNativeAdmission = null;
+        _errorText = animalMutationError(error, modalContext.l10n);
+      });
+    } finally {
+      if (context.mounted) setState(() => _saving = false);
     }
   }
 

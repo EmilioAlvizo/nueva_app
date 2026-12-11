@@ -382,7 +382,7 @@ final class FoodMutationsProvider
   FoodMutations create() => FoodMutations();
 }
 
-String _$foodMutationsHash() => r'cb4f532ea796b37ac807a7699be2c99ee0bfb293';
+String _$foodMutationsHash() => r'845a07d5cdeb51db31fc73f8e1ce1ef25906485a';
 
 abstract class _$FoodMutations extends $AsyncNotifier<void> {
   FutureOr<void> build();

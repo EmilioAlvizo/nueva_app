@@ -82,6 +82,8 @@ class FoodMixture {
     required this.ingredients,
     this.endDate,
     this.createdAt,
+    this.groupMeatPeriodId,
+    this.meatExempt = false,
   });
 
   final String id;
@@ -93,6 +95,9 @@ class FoodMixture {
   final DateTime? endDate;
   final DateTime? createdAt;
   final List<MixtureIngredient> ingredients;
+  final String? groupMeatPeriodId;
+  final bool meatExempt;
+  bool get requiresGroupContext => groupMeatPeriodId != null || meatExempt;
 
   bool get isActive => endDate == null;
   double get totalKg =>
@@ -127,6 +132,8 @@ class FoodMixture {
         _ => null,
       },
       ingredients: List.unmodifiable(ingredientRows),
+      groupMeatPeriodId: json['group_meat_period_id'] as String?,
+      meatExempt: json['group_feed_meat_exempt'] as bool? ?? false,
     );
   }
 }

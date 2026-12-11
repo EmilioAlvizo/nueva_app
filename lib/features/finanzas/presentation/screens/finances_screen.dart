@@ -10,17 +10,20 @@ import '../../../../core/testing/app_widget_keys.dart';
 import '../../../../core/theme/app_layout.dart';
 import '../../../../core/theme/finance_theme.dart';
 import '../../../../l10n/app_localizations.dart';
+import '../../../animales/animales_provider.dart';
 import '../../../ciclos/domain/economics_v2_models.dart';
 import '../../../ciclos/presentation/providers/cycle_providers.dart';
 import '../../../ciclos/presentation/screens/finance_cycles_section.dart';
 import '../../domain/entities/break_even_point.dart';
 import '../providers/finances_providers.dart';
+import '../providers/group_economics_providers.dart';
 import '../widgets/break_even_card.dart';
 import '../widgets/break_even_content.dart';
 import '../widgets/finance_states.dart';
 import '../widgets/finance_tab_bar.dart';
 import '../widgets/meat_break_even_card.dart';
 import 'finance_expenses_screen_section.dart';
+import 'finance_physical_groups_section.dart';
 
 class FinancesScreen extends ConsumerStatefulWidget {
   const FinancesScreen({
@@ -194,6 +197,15 @@ class FinanceBalanceSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    final inventory = ref.watch(gruposProvider(farmId));
+    final groupEconomics = economicsV2Enabled
+        ? ref.watch(groupEconomicsListProvider(farmId))
+        : null;
+    final noLoadedPeriods = switch (groupEconomics) {
+      AsyncData(:final value) =>
+        value.page.items.isEmpty && value.page.nextCursor == null,
+      _ => false,
+    };
     final points = ref.watch(breakEvenPointsProvider(farmId));
     final access = economicsV2Enabled
         ? ref.watch(economicsV2AccessProvider(farmId))
@@ -231,54 +243,80 @@ class FinanceBalanceSection extends ConsumerWidget {
       _ => false,
     };
 
+    Widget? legacyMessage;
     if (points case AsyncLoading()) {
-      return const Center(
+      legacyMessage = const Center(
         key: ValueKey(AppWidgetKeys.financeLoading),
         child: CircularProgressIndicator(),
       );
-    }
-    if (points case AsyncError()) {
-      return FinanceMessageState(
+    } else if (points case AsyncError()) {
+      legacyMessage = Column(
         key: const ValueKey(AppWidgetKeys.financeError),
-        title: l10n.financeErrorTitle,
-        message: l10n.financeErrorMessage,
-        asset: 'assets/goal.png',
-        actionKey: AppWidgetKeys.financeRetry,
-        actionLabel: l10n.financeRetry,
-        onAction: () => ref.invalidate(breakEvenPointsProvider(farmId)),
+        children: [
+          Text(l10n.financeErrorTitle),
+          Text(l10n.financeErrorMessage),
+          TextButton(
+            key: const ValueKey(AppWidgetKeys.financeRetry),
+            onPressed: () => ref.invalidate(breakEvenPointsProvider(farmId)),
+            child: Text(l10n.financeRetry),
+          ),
+        ],
       );
     }
-
-    final eggPoints = points.requireValue;
-    if (eggPoints.isEmpty && meatCards.isEmpty && meatIsPending) {
-      return const Center(
+    final eggPoints = switch (points) {
+      AsyncData(:final value) => value,
+      _ => const <BreakEvenPoint>[],
+    };
+    if (legacyMessage == null &&
+        eggPoints.isEmpty &&
+        meatCards.isEmpty &&
+        meatIsPending) {
+      legacyMessage = const Center(
         key: ValueKey(AppWidgetKeys.financeLoading),
         child: CircularProgressIndicator(),
       );
     }
-    if (eggPoints.isEmpty && meatCards.isEmpty) {
-      return FinanceMessageState(
+    // A global empty state requires confirmed empty inventory and meat coverage.
+    if (inventory case AsyncData(value: final groups)
+        when legacyMessage == null &&
+            eggPoints.isEmpty &&
+            meatCards.isEmpty &&
+            groups.isEmpty &&
+            noLoadedPeriods) {
+      legacyMessage = Column(
         key: const ValueKey(AppWidgetKeys.financeEmpty),
-        title: l10n.financeBalanceEmptyTitle,
-        message: l10n.financeBalanceEmptyMessage,
-        asset: 'assets/goal.png',
+        children: [
+          Text(l10n.financeBalanceEmptyTitle),
+          Text(l10n.financeBalanceEmptyMessage),
+        ],
       );
     }
 
     return BreakEvenContent(
       title: l10n.financeBalanceHeading,
       subtitle: l10n.financeBalanceSubtitle,
+      leading: FinancePhysicalGroupsSection(
+        farmId: farmId,
+        inventory: inventory,
+      ),
+      message: legacyMessage,
       meatCards: meatCards,
       cards: [
         for (final point in eggPoints) BreakEvenCardDataMapper.map(point, l10n),
       ],
       onRefresh: () async {
+        ref.invalidate(gruposProvider(farmId));
+        final groupsRefresh = economicsV2Enabled
+            ? ref.read(groupEconomicsListProvider(farmId).notifier).refresh()
+            : Future<void>.value();
         ref.invalidate(breakEvenPointsProvider(farmId));
         if (canLoadMeatSummaries) {
           ref.invalidate(economicsV2CycleSummariesProvider(farmId));
         }
         try {
           await Future.wait<Object?>([
+            groupsRefresh,
+            ref.read(gruposProvider(farmId).future),
             ref.read(breakEvenPointsProvider(farmId).future),
             if (canLoadMeatSummaries)
               ref.read(economicsV2CycleSummariesProvider(farmId).future),

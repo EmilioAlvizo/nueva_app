@@ -40,6 +40,14 @@
       "sessions": 84,
       "memories": 801,
       "prompts": 231
+    },
+    {
+      "id": "50051275",
+      "created_by": "ealvizo",
+      "created_at": "2026-12-11T20:12:30.8547556Z",
+      "sessions": 10,
+      "memories": 467,
+      "prompts": 177
     }
   ]
 }

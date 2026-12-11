@@ -1,6 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:rancho/features/animales/animales_provider.dart';
+import 'package:rancho/features/animales/animales_repository.dart'
+    show AnimalesRepository;
+import 'package:rancho/features/model/animal/animal.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
@@ -115,9 +119,15 @@ void main() {
       members: _activeMembers,
       candidates: const [],
     );
+    final scope = ProviderContainer.test(
+      overrides: [
+        animalesRepositoryProvider.overrideWithValue(_PhysicalInventory()),
+      ],
+    );
     await _pump(
       tester,
-      ProviderScope(
+      UncontrolledProviderScope(
+        container: scope,
         child: FinanceCycleAnimalsSection(
           farmId: 'farm-1',
           cycleId: 'cycle-1',
@@ -190,6 +200,22 @@ void main() {
       findsNothing,
     );
   });
+}
+
+class _PhysicalInventory extends Fake implements AnimalesRepository {
+  @override
+  Future<List<Animal>> getAnimales(String farm) async => [
+    for (final id in ['animal-1', 'animal-2'])
+      Animal(
+        id: id,
+        granjaId: farm,
+        tipoAnimalId: 'type',
+        fechaAdquisicion: DateTime(2026),
+        activo: true,
+        tipoNombre: 'Aves',
+        grupoNombre: 'Actual',
+      ),
+  ];
 }
 
 Future<void> _pump(WidgetTester tester, Widget child) => tester.pumpWidget(

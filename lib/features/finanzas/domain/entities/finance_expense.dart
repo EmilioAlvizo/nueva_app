@@ -1,5 +1,6 @@
 enum FinanceExpenseTargetKind {
   cycle('cycle'),
+  groupPeriod('group_period'),
   legacyMixture('legacy_mixture');
 
   const FinanceExpenseTargetKind(this.wireValue);
@@ -8,6 +9,7 @@ enum FinanceExpenseTargetKind {
 
   static FinanceExpenseTargetKind fromWire(String value) => switch (value) {
     'cycle' => cycle,
+    'group_period' => groupPeriod,
     'legacy_mixture' => legacyMixture,
     _ => throw FormatException('Unknown finance expense target: $value'),
   };
@@ -20,6 +22,7 @@ final class FinanceExpenseTarget {
     required this.label,
     required this.startsOn,
     required this.endsOnExclusive,
+    this.farmId,
   });
 
   final FinanceExpenseTargetKind kind;
@@ -27,6 +30,7 @@ final class FinanceExpenseTarget {
   final String label;
   final DateTime startsOn;
   final DateTime? endsOnExclusive;
+  final String? farmId;
 }
 
 final class FinanceExpense {
@@ -42,6 +46,8 @@ final class FinanceExpense {
     required this.createdAt,
     required this.updatedAt,
     required this.canMutate,
+    this.farmId,
+    this.operationId,
   });
 
   final String id;
@@ -55,6 +61,8 @@ final class FinanceExpense {
   final DateTime createdAt;
   final DateTime updatedAt;
   final bool canMutate;
+  final String? farmId;
+  final String? operationId;
 }
 
 final class FinanceExpensesSnapshot {
@@ -91,6 +99,8 @@ final class FinanceExpenseDraft {
     required this.amount,
     required this.category,
     this.note,
+    this.farmId,
+    this.operationId,
   });
 
   final FinanceExpenseTargetKind targetKind;
@@ -99,4 +109,6 @@ final class FinanceExpenseDraft {
   final double amount;
   final String category;
   final String? note;
+  final String? farmId;
+  final String? operationId;
 }

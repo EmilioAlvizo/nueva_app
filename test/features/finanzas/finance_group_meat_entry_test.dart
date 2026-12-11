@@ -4,115 +4,119 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:rancho/core/testing/app_widget_keys.dart';
 import 'package:rancho/core/theme/app_theme.dart';
+import 'package:rancho/features/animales/animales_provider.dart';
 import 'package:rancho/features/ciclos/domain/cycle_models.dart';
 import 'package:rancho/features/ciclos/domain/economics_v2_models.dart';
 import 'package:rancho/features/ciclos/domain/economics_v2_repository.dart';
 import 'package:rancho/features/ciclos/presentation/providers/cycle_providers.dart';
-import 'package:rancho/features/ciclos/presentation/screens/finance_cycles_section.dart';
 import 'package:rancho/features/finanzas/domain/repositories/finances_repository.dart';
 import 'package:rancho/features/finanzas/presentation/providers/finances_providers.dart';
+import 'package:rancho/features/finanzas/presentation/providers/group_economics_providers.dart';
 import 'package:rancho/features/finanzas/presentation/screens/finances_screen.dart';
+import 'package:rancho/features/finanzas/presentation/screens/group_economics_screen.dart';
+import 'package:rancho/features/model/grupo/grupo.dart';
 import 'package:rancho/l10n/app_localizations.dart';
 
+import 'fixtures/group_economics_fixtures.dart';
+
 void main() {
-  testWidgets('Finance exposes a separate meat Groups entry without a cycle', (
-    tester,
-  ) async {
-    final finances = MockFinancesRepository();
-    final economics = MockEconomicsRepository();
-    when(() => finances.getBreakEvenPoints('farm-1'))
-        .thenAnswer((_) async => const []);
-    when(() => economics.getAccess('farm-1')).thenAnswer(
-      (_) async => const EconomicsV2FarmAccess(
-        farmId: 'farm-1',
-        enabled: true,
-        role: 'owner',
-        canEdit: true,
-      ),
-    );
-    when(() => economics.getCycleSummaries('farm-1'))
-        .thenAnswer((_) async => const []);
-
-    // Match the existing FinancesScreen harness; never initialize Supabase.
-    final container = ProviderContainer.test(
-      overrides: [
-        financesRepositoryProvider.overrideWithValue(finances),
-        economicsV2RepositoryProvider.overrideWithValue(economics),
-        cycleAccessProvider('farm-1').overrideWithValue(
-          const AsyncData(CycleAccess(CycleRole.owner)),
+  testWidgets(
+    'Balance shows physical inventory and creation invalidation without navigation',
+    (tester) async {
+      final finances = MockFinancesRepository();
+      final economics = MockEconomicsRepository();
+      var inventory = const [
+        Grupo(
+          id: groupId,
+          granjaId: 'farm-1',
+          tipoAnimalId: 'type-1',
+          nombre: 'rebaño 2',
         ),
-      ],
-    );
-    await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-          locale: const Locale('es'),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          theme: AppTheme.light,
-          home: const FinancesScreen(farmId: 'farm-1'),
+      ];
+      when(
+        () => finances.getBreakEvenPoints('farm-1'),
+      ).thenAnswer((_) async => const []);
+      when(() => economics.getAccess('farm-1')).thenAnswer(
+        (_) async => const EconomicsV2FarmAccess(
+          farmId: 'farm-1',
+          enabled: true,
+          role: 'owner',
+          canEdit: true,
         ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump();
-    await tester.pump();
-    await tester.pump();
+      );
+      when(
+        () => economics.getCycleSummaries('farm-1'),
+      ).thenAnswer((_) async => const []);
+      final container = ProviderContainer.test(
+        overrides: [
+          financesRepositoryProvider.overrideWithValue(finances),
+          economicsV2RepositoryProvider.overrideWithValue(economics),
+          groupEconomicsRepositoryProvider.overrideWithValue(
+            EmptyGroupRepository(),
+          ),
+          gruposProvider('farm-1').overrideWith((ref) async => inventory),
+          cycleAccessProvider(
+            'farm-1',
+          ).overrideWithValue(const AsyncData(CycleAccess(CycleRole.owner))),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            locale: const Locale('es'),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            theme: AppTheme.light,
+            home: const FinancesScreen(farmId: 'farm-1'),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(FinancesScreen), findsOneWidget);
+      expect(
+        find.text('rebaño 2'),
+        findsOneWidget,
+        reason:
+            'A physical group must be visible in main Balance without an economic period or navigation.',
+      );
+      expect(find.byType(GroupEconomicsScreen), findsNothing);
+      expect(find.text(r'$0.00'), findsNothing);
+      expect(
+        find.byKey(const ValueKey(AppWidgetKeys.financeEmpty)),
+        findsNothing,
+      );
 
-    // A build/auth/network error is not the intended behavior RED.
-    expect(tester.takeException(), isNull);
-    expect(find.byType(FinancesScreen), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey(AppWidgetKeys.financeEmpty)),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey(AppWidgetKeys.financeBalanceTab)),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey(AppWidgetKeys.financeCyclesTab)),
-      findsOneWidget,
-    );
-    verify(() => finances.getBreakEvenPoints('farm-1')).called(1);
-
-    final l10n = AppLocalizations.of(
-      tester.element(find.byType(FinancesScreen)),
-    );
-    // Groups has no localization getter yet. Keep this observable copy contract
-    // here until production localization exists; reuse the current meat label.
-    final groupEntry = find.textContaining(
-      RegExp(
-        '^Grupos\\s*[—·-]\\s*${RegExp.escape(l10n.economicsV2PurposeCarne)}\$',
-        caseSensitive: false,
-      ),
-      findRichText: true,
-    );
-    expect(
-      groupEntry,
-      findsOneWidget,
-      reason: 'Finance must expose Groups — meat without opening a cycle.',
-    );
-    expect(groupEntry.hitTestable(), findsOneWidget);
-    expect(
-      find.ancestor(of: groupEntry, matching: find.byType(FinanceCyclesSection)),
-      findsNothing,
-      reason: 'The Groups entry must not belong to the legacy cycle workspace.',
-    );
-  });
+      inventory = [
+        ...inventory,
+        const Grupo(
+          id: closedPeriodId,
+          granjaId: 'farm-1',
+          tipoAnimalId: 'type-1',
+          nombre: 'New physical group',
+        ),
+      ];
+      // This is the same farm-family invalidation issued by NuevoGrupo._submit.
+      container.invalidate(gruposProvider('farm-1'));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('New physical group'), findsOneWidget);
+      expect(find.text('rebaño 2'), findsOneWidget);
+      expect(find.byType(GroupEconomicsScreen), findsNothing);
+      expect(
+        find.byKey(const ValueKey(AppWidgetKeys.financeCyclesTab)),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 class MockFinancesRepository extends Mock implements FinancesRepository {}
 
 class MockEconomicsRepository extends Mock implements EconomicsV2Repository {}
-
-// Deferred coverage, NOT implemented by this entry test:
-// - Transport: all five list_group_economics named parameters, explicit null
-//   initial cursors, complete continuation cursors, and no four-argument RPC.
-// - Parsing: open/live and closed/snapshot periods, stable period/group IDs,
-//   actual costs/revenue/profit, and unavailable (not zero) nullable metrics.
-// - State/UI: loading, empty, error/retry, refresh, load-more failure/retry,
-//   farm switching with stale-response isolation, and expandable details.
-// - Navigation: tap the entry, retain Balance/Cycles routes, and never pass a
-//   group/period ID to a cycle workspace. Add tests when those seams exist.

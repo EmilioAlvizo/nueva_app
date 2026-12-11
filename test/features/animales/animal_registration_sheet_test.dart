@@ -10,6 +10,7 @@ import 'package:rancho/features/model/catalogoItem/catalogo_item.dart';
 import 'package:rancho/features/model/grupo/grupo.dart';
 import 'package:rancho/features/model/tipoAnimal/tipoAnimal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:rancho/l10n/app_localizations.dart';
 
 void main() {
   group('AnimalRegistrationSheet', () {
@@ -275,6 +276,9 @@ class _TestApp extends StatelessWidget {
         animalesRepositoryProvider.overrideWithValue(_FakeAnimalesRepository()),
       ],
       child: MaterialApp(
+        locale: const Locale('es'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: theme,
         home: Scaffold(
           body: Align(alignment: Alignment.bottomCenter, child: child),

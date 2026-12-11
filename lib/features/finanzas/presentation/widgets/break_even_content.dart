@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_layout.dart';
+import '../../../../core/extensions/localization_extension.dart';
 import 'break_even_card.dart';
 import 'meat_break_even_card.dart';
 
@@ -13,6 +14,8 @@ class BreakEvenContent extends StatelessWidget {
     required this.meatCards,
     required this.cards,
     required this.onRefresh,
+    this.leading,
+    this.message,
     super.key,
   });
 
@@ -21,10 +24,13 @@ class BreakEvenContent extends StatelessWidget {
   final List<MeatBreakEvenCardViewData> meatCards;
   final List<BreakEvenCardViewData> cards;
   final Future<void> Function() onRefresh;
+  final Widget? leading;
+  final Widget? message;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final l10n = context.l10n;
     return LayoutBuilder(
       builder: (context, constraints) {
         final postPaddingWidth = constraints.maxWidth - AppSpacing.md * 2;
@@ -65,10 +71,25 @@ class BreakEvenContent extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.lg),
+                    if (leading case final inventory?) ...[
+                      inventory,
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    ?message,
+                    if (meatCards.isNotEmpty)
+                      Text(
+                        l10n.financeLegacyMeatHeading,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     for (final card in meatCards) ...[
                       MeatBreakEvenCard(data: card),
                       const SizedBox(height: AppSpacing.md),
                     ],
+                    if (cards.isNotEmpty)
+                      Text(
+                        l10n.financeLegacyEggHeading,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     Wrap(
                       spacing: AppSpacing.md,
                       runSpacing: AppSpacing.md,

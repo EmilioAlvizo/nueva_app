@@ -4,6 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../core/extensions/localization_extension.dart';
+import '../../animales/animal_mutation_error.dart';
+import '../../animales/group_meat_admission.dart';
+import '../../animales/group_meat_providers.dart';
+import '../../../core/supabase/native_mutation_failure.dart';
 import '../../../features/animales/animales_provider.dart';
 //import '../../animales_provider.dart';
 import '../grupo/grupo.dart';
@@ -47,6 +52,7 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
   DateTime _fecha = DateTime.now();
   bool _activo = true;
   bool _guardando = false;
+  GroupMeatAdmission? _pendingAdmission;
 
   bool get _esEdicion => widget.ejemplar != null;
 
@@ -88,6 +94,11 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
   }
 
   Future<void> _guardar() async {
+    if (_guardando) return;
+    if (_pendingAdmission case final request?) {
+      await _admit(request);
+      return;
+    }
     final formOk = _formKey.currentState?.validate() ?? false;
     if (!formOk) return;
 
@@ -102,9 +113,6 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
 
     setState(() => _guardando = true);
     final repo = ref.read(animalesRepositoryProvider);
-    final costo = _costoCtrl.text.trim().isEmpty
-        ? null
-        : double.tryParse(_costoCtrl.text.trim());
     final notas = _notasCtrl.text.trim().isEmpty
         ? null
         : _notasCtrl.text.trim();
@@ -114,6 +122,33 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
         : int.tryParse(brazaleteText);
 
     try {
+      if (!_esEdicion && _grupoId != null) {
+        final purposes = await ref.read(
+          propositosProvider(widget.granjaId).future,
+        );
+        if (!mounted) return;
+        if (purposes.any(
+          (p) => p.id == _propositoId && p.calculationCode == 'carne',
+        )) {
+          _pendingAdmission = GroupMeatAdmission.create(
+            farmId: widget.granjaId,
+            groupId: _grupoId!,
+            typeId: _tipoAnimalId!,
+            purposeId: _propositoId!,
+            acquisitionTypeId: _tipoAdquisicionId!,
+            acquiredOn: _fecha,
+            quantity: 1,
+            individualCosts: [_costoCtrl.text.trim()],
+            bracelets: [brazalete!],
+            notes: notas,
+          );
+          await _admit(_pendingAdmission!);
+          return;
+        }
+      }
+      final costo = _costoCtrl.text.trim().isEmpty
+          ? null
+          : double.tryParse(_costoCtrl.text.trim());
       if (_esEdicion) {
         await repo.updateEjemplar(
           id: widget.ejemplar!.id,
@@ -145,12 +180,41 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
       ref.invalidate(availableBraceletsProvider);
 
       if (mounted) Navigator.of(context).pop();
+    } on ArgumentError {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.groupMeatCostError)),
+        );
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('No se pudo guardar: $e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(animalMutationError(e, context.l10n))),
+        );
       }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Future<void> _admit(GroupMeatAdmission request) async {
+    setState(() => _guardando = true);
+    try {
+      await ref
+          .read(groupMeatMutationProvider(widget.granjaId).notifier)
+          .admit(request);
+      if (!mounted) return;
+      _pendingAdmission = null;
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      if (isConfirmedNativeRejection(error) ||
+          error is GroupMeatBaselineRequired) {
+        setState(() => _pendingAdmission = null);
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(animalMutationError(error, context.l10n))),
+      );
     } finally {
       if (mounted) setState(() => _guardando = false);
     }
@@ -158,6 +222,7 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(groupMeatMutationProvider(widget.granjaId));
     final isDark = widget.isDark;
 
     final tiposAsync = ref.watch(tiposAnimalProvider(widget.granjaId));
@@ -215,265 +280,282 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
               controller: scrollController,
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
               children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 18),
-                    decoration: BoxDecoration(
-                      color: isDark ? AppColors.border1lg : AppColors.border1,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                Text(
-                  _esEdicion ? 'Editar ejemplar' : 'Nuevo ejemplar',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: isDark
-                        ? AppColors.textPrimary
-                        : AppColors.textPrimaryLg,
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // ── Tipo de animal ──────────────────────────────────────
-                _Label('Tipo de animal', isDark),
-                if (shouldHoldTipoDropdown)
-                  _CatalogStatusField(
-                    valueText:
-                        widget.ejemplar?.tipoNombre ?? 'Cargando tipo...',
-                    helperText:
-                        'Cargando el catálogo para conservar el tipo guardado antes de habilitar la edición.',
-                    isLoading: true,
-                  )
-                else if (shouldShowUnavailableTipo)
-                  _CatalogStatusField(
-                    valueText:
-                        widget.ejemplar?.tipoNombre ??
-                        'Tipo actual no disponible',
-                    helperText:
-                        'El tipo guardado ya no está disponible en el catálogo actual.',
-                  )
-                else
-                  DropdownButtonFormField<String>(
-                    initialValue: tipoFieldValue,
-                    items: tipos
-                        .map(
-                          (t) => DropdownMenuItem(
-                            value: t.id,
-                            child: Text(t.nombre),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() {
-                      _tipoAnimalId = v;
-                      _grupoId = null;
-                    }),
-                    validator: (v) => v == null ? 'Selecciona un tipo' : null,
-                    decoration: const InputDecoration(
-                      hintText: 'Selecciona un tipo',
-                    ),
-                  ),
-                const SizedBox(height: 14),
-
-                // ── Grupo ────────────────────────────────────────────────
-                _Label('Grupo', isDark),
-                if (shouldHoldGrupoDropdown)
-                  _CatalogStatusField(
-                    valueText: _grupoId == null
-                        ? 'Sin grupo'
-                        : widget.ejemplar?.grupoNombre ?? 'Grupo actual',
-                    helperText: _grupoId == null
-                        ? 'El animal no tiene grupo asignado.'
-                        : 'Cargando grupos para mostrar el valor guardado antes de habilitar cambios.',
-                    isLoading: _grupoId != null,
-                  )
-                else ...[
-                  if (shouldShowUnavailableGrupo) ...[
-                    _CatalogStatusField(
-                      valueText:
-                          widget.ejemplar?.grupoNombre ??
-                          'Grupo actual no disponible',
-                      helperText:
-                          'El grupo guardado ya no está disponible en el catálogo, pero se conserva hasta que guardes.',
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                  DropdownButtonFormField<String?>(
-                    initialValue: grupoFieldValue,
-                    items: grupoItems,
-                    onChanged: _tipoAnimalId == null
-                        ? null
-                        : (v) => setState(() => _grupoId = v),
-                    decoration: InputDecoration(
-                      hintText: _tipoAnimalId == null
-                          ? 'Elige primero un tipo'
-                          : 'Selecciona un grupo o deja Sin grupo',
-                      helperText: shouldShowUnavailableGrupo
-                          ? 'Selecciona un nuevo grupo si quieres reemplazar el valor guardado.'
-                          : null,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 14),
-
-                // ── Brazalete ────────────────────────────────────────────
-                _Label('Número de brazalete', isDark),
-                TextFormField(
-                  controller: _brazaleteCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    hintText: _esEdicion ? 'Opcional' : 'Ej. 24',
-                  ),
-                  validator: (v) {
-                    final text = (v ?? '').trim();
-                    if (_esEdicion && text.isEmpty) {
-                      return null;
-                    }
-                    final n = int.tryParse(text);
-                    if (n == null || n <= 0) return 'Ingresa un número válido';
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 14),
-
-                // ── Propósito ────────────────────────────────────────────
-                _Label('Propósito', isDark),
-                propositosAsync.when(
-                  loading: () => const LinearProgressIndicator(),
-                  error: (e, _) => Text('Error al cargar propósitos: $e'),
-                  data: (props) => DropdownButtonFormField<String>(
-                    initialValue: _propositoId,
-                    items: props
-                        .map(
-                          (p) => DropdownMenuItem(
-                            value: p.id,
-                            child: Text(p.nombre),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _propositoId = v),
-                    validator: (v) =>
-                        v == null ? 'Selecciona un propósito' : null,
-                    decoration: const InputDecoration(
-                      hintText: 'Selecciona un propósito',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // ── Forma de adquisición ─────────────────────────────────
-                _Label('Forma de adquisición', isDark),
-                tiposAdqAsync.when(
-                  loading: () => const LinearProgressIndicator(),
-                  error: (e, _) => Text('Error al cargar catálogo: $e'),
-                  data: (lista) => DropdownButtonFormField<String>(
-                    initialValue: _tipoAdquisicionId,
-                    items: lista
-                        .map(
-                          (t) => DropdownMenuItem(
-                            value: t.id,
-                            child: Text(t.nombre),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) => setState(() => _tipoAdquisicionId = v),
-                    validator: (v) =>
-                        v == null ? 'Selecciona una opción' : null,
-                    decoration: const InputDecoration(
-                      hintText: 'Selecciona una opción',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // ── Fecha de adquisición ─────────────────────────────────
-                _Label('Fecha de adquisición', isDark),
-                InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: _seleccionarFecha,
-                  child: InputDecorator(
-                    decoration: const InputDecoration(),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          size: 16,
-                          color: isDark
-                              ? AppColors.textSecondary
-                              : AppColors.textSecondaryLg,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          DateFormat("d 'de' MMMM yyyy").format(_fecha),
-                          style: TextStyle(
-                            fontSize: 14,
+                if (_pendingAdmission != null)
+                  Text(context.l10n.groupMeatPendingRetry),
+                AbsorbPointer(
+                  absorbing: _pendingAdmission != null || _guardando,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 18),
+                          decoration: BoxDecoration(
                             color: isDark
-                                ? AppColors.textPrimary
-                                : AppColors.textPrimaryLg,
+                                ? AppColors.border1lg
+                                : AppColors.border1,
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        _esEdicion ? 'Editar ejemplar' : 'Nuevo ejemplar',
+                        style: TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: isDark
+                              ? AppColors.textPrimary
+                              : AppColors.textPrimaryLg,
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+
+                      // ── Tipo de animal ──────────────────────────────────────
+                      _Label('Tipo de animal', isDark),
+                      if (shouldHoldTipoDropdown)
+                        _CatalogStatusField(
+                          valueText:
+                              widget.ejemplar?.tipoNombre ?? 'Cargando tipo...',
+                          helperText:
+                              'Cargando el catálogo para conservar el tipo guardado antes de habilitar la edición.',
+                          isLoading: true,
+                        )
+                      else if (shouldShowUnavailableTipo)
+                        _CatalogStatusField(
+                          valueText:
+                              widget.ejemplar?.tipoNombre ??
+                              'Tipo actual no disponible',
+                          helperText:
+                              'El tipo guardado ya no está disponible en el catálogo actual.',
+                        )
+                      else
+                        DropdownButtonFormField<String>(
+                          initialValue: tipoFieldValue,
+                          items: tipos
+                              .map(
+                                (t) => DropdownMenuItem(
+                                  value: t.id,
+                                  child: Text(t.nombre),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => setState(() {
+                            _tipoAnimalId = v;
+                            _grupoId = null;
+                          }),
+                          validator: (v) =>
+                              v == null ? 'Selecciona un tipo' : null,
+                          decoration: const InputDecoration(
+                            hintText: 'Selecciona un tipo',
+                          ),
+                        ),
+                      const SizedBox(height: 14),
+
+                      // ── Grupo ────────────────────────────────────────────────
+                      _Label('Grupo', isDark),
+                      if (shouldHoldGrupoDropdown)
+                        _CatalogStatusField(
+                          valueText: _grupoId == null
+                              ? 'Sin grupo'
+                              : widget.ejemplar?.grupoNombre ?? 'Grupo actual',
+                          helperText: _grupoId == null
+                              ? 'El animal no tiene grupo asignado.'
+                              : 'Cargando grupos para mostrar el valor guardado antes de habilitar cambios.',
+                          isLoading: _grupoId != null,
+                        )
+                      else ...[
+                        if (shouldShowUnavailableGrupo) ...[
+                          _CatalogStatusField(
+                            valueText:
+                                widget.ejemplar?.grupoNombre ??
+                                'Grupo actual no disponible',
+                            helperText:
+                                'El grupo guardado ya no está disponible en el catálogo, pero se conserva hasta que guardes.',
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        DropdownButtonFormField<String?>(
+                          initialValue: grupoFieldValue,
+                          items: grupoItems,
+                          onChanged: _tipoAnimalId == null
+                              ? null
+                              : (v) => setState(() => _grupoId = v),
+                          decoration: InputDecoration(
+                            hintText: _tipoAnimalId == null
+                                ? 'Elige primero un tipo'
+                                : 'Selecciona un grupo o deja Sin grupo',
+                            helperText: shouldShowUnavailableGrupo
+                                ? 'Selecciona un nuevo grupo si quieres reemplazar el valor guardado.'
+                                : null,
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
+                      const SizedBox(height: 14),
 
-                // ── Costo (opcional) ─────────────────────────────────────
-                _Label('Costo de adquisición (opcional)', isDark),
-                TextFormField(
-                  controller: _costoCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: const InputDecoration(hintText: r'$ 0.00'),
-                  validator: (v) {
-                    if (v == null || v.trim().isEmpty) return null;
-                    return double.tryParse(v.trim()) == null
-                        ? 'Ingresa un número válido'
-                        : null;
-                  },
-                ),
-                const SizedBox(height: 14),
-
-                // ── Notas (opcional) ─────────────────────────────────────
-                _Label('Notas (opcional)', isDark),
-                TextFormField(
-                  controller: _notasCtrl,
-                  maxLines: 3,
-                  decoration: const InputDecoration(hintText: 'Observaciones…'),
-                ),
-
-                if (_esEdicion) ...[
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _activo,
-                    onChanged: (v) => setState(() => _activo = v),
-                    activeThumbColor: AppColors.green,
-                    title: Text(
-                      'Animal activo',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: isDark
-                            ? AppColors.textPrimary
-                            : AppColors.textPrimaryLg,
+                      // ── Brazalete ────────────────────────────────────────────
+                      _Label('Número de brazalete', isDark),
+                      TextFormField(
+                        controller: _brazaleteCtrl,
+                        keyboardType: TextInputType.number,
+                        decoration: InputDecoration(
+                          hintText: _esEdicion ? 'Opcional' : 'Ej. 24',
+                        ),
+                        validator: (v) {
+                          final text = (v ?? '').trim();
+                          if (_esEdicion && text.isEmpty) {
+                            return null;
+                          }
+                          final n = int.tryParse(text);
+                          if (n == null || n <= 0) {
+                            return 'Ingresa un número válido';
+                          }
+                          return null;
+                        },
                       ),
-                    ),
-                    subtitle: Text(
-                      'Desactívalo solo si ya no corresponde a una baja formal',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: isDark
-                            ? AppColors.textSecondary
-                            : AppColors.textSecondaryLg,
-                      ),
-                    ),
-                  ),
-                ],
+                      const SizedBox(height: 14),
 
+                      // ── Propósito ────────────────────────────────────────────
+                      _Label('Propósito', isDark),
+                      propositosAsync.when(
+                        loading: () => const LinearProgressIndicator(),
+                        error: (e, _) => Text('Error al cargar propósitos: $e'),
+                        data: (props) => DropdownButtonFormField<String>(
+                          initialValue: _propositoId,
+                          items: props
+                              .map(
+                                (p) => DropdownMenuItem(
+                                  value: p.id,
+                                  child: Text(p.nombre),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) => setState(() => _propositoId = v),
+                          validator: (v) =>
+                              v == null ? 'Selecciona un propósito' : null,
+                          decoration: const InputDecoration(
+                            hintText: 'Selecciona un propósito',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Forma de adquisición ─────────────────────────────────
+                      _Label('Forma de adquisición', isDark),
+                      tiposAdqAsync.when(
+                        loading: () => const LinearProgressIndicator(),
+                        error: (e, _) => Text('Error al cargar catálogo: $e'),
+                        data: (lista) => DropdownButtonFormField<String>(
+                          initialValue: _tipoAdquisicionId,
+                          items: lista
+                              .map(
+                                (t) => DropdownMenuItem(
+                                  value: t.id,
+                                  child: Text(t.nombre),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (v) =>
+                              setState(() => _tipoAdquisicionId = v),
+                          validator: (v) =>
+                              v == null ? 'Selecciona una opción' : null,
+                          decoration: const InputDecoration(
+                            hintText: 'Selecciona una opción',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Fecha de adquisición ─────────────────────────────────
+                      _Label('Fecha de adquisición', isDark),
+                      InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _seleccionarFecha,
+                        child: InputDecorator(
+                          decoration: const InputDecoration(),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.calendar_today,
+                                size: 16,
+                                color: isDark
+                                    ? AppColors.textSecondary
+                                    : AppColors.textSecondaryLg,
+                              ),
+                              const SizedBox(width: 10),
+                              Text(
+                                DateFormat("d 'de' MMMM yyyy").format(_fecha),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  color: isDark
+                                      ? AppColors.textPrimary
+                                      : AppColors.textPrimaryLg,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Costo (opcional) ─────────────────────────────────────
+                      _Label('Costo de adquisición (opcional)', isDark),
+                      TextFormField(
+                        controller: _costoCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        decoration: const InputDecoration(hintText: r'$ 0.00'),
+                        validator: (v) {
+                          if (v == null || v.trim().isEmpty) return null;
+                          return double.tryParse(v.trim()) == null
+                              ? 'Ingresa un número válido'
+                              : null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+
+                      // ── Notas (opcional) ─────────────────────────────────────
+                      _Label('Notas (opcional)', isDark),
+                      TextFormField(
+                        controller: _notasCtrl,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          hintText: 'Observaciones…',
+                        ),
+                      ),
+
+                      if (_esEdicion) ...[
+                        const SizedBox(height: 10),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: _activo,
+                          onChanged: (v) => setState(() => _activo = v),
+                          activeThumbColor: AppColors.green,
+                          title: Text(
+                            'Animal activo',
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: isDark
+                                  ? AppColors.textPrimary
+                                  : AppColors.textPrimaryLg,
+                            ),
+                          ),
+                          subtitle: Text(
+                            'Desactívalo solo si ya no corresponde a una baja formal',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: isDark
+                                  ? AppColors.textSecondary
+                                  : AppColors.textSecondaryLg,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 22),
                 SizedBox(
                   width: double.infinity,
@@ -490,7 +572,11 @@ class _NuevoEjemplarState extends ConsumerState<NuevoEjemplar> {
                             ),
                           )
                         : Text(
-                            _esEdicion ? 'Guardar cambios' : 'Agregar ejemplar',
+                            _pendingAdmission != null
+                                ? context.l10n.financeExpenseRetryPending
+                                : _esEdicion
+                                ? 'Guardar cambios'
+                                : 'Agregar ejemplar',
                           ),
                   ),
                 ),

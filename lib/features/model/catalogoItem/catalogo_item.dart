@@ -5,13 +5,22 @@
 class CatalogoItem {
   final String id;
   final String nombre;
+  final String? calculationCode;
+  final bool? generatesIncome;
 
-  const CatalogoItem({required this.id, required this.nombre});
+  const CatalogoItem({
+    required this.id,
+    required this.nombre,
+    this.calculationCode,
+    this.generatesIncome,
+  });
 
   factory CatalogoItem.fromJson(Map<String, dynamic> json) {
     return CatalogoItem(
       id: json['id'] as String,
       nombre: json['nombre'] as String,
+      calculationCode: json['codigo_calculo'] as String?,
+      generatesIncome: json['genera_ingreso'] as bool?,
     );
   }
 }

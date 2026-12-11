@@ -3,6 +3,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'comida_models.dart';
 import 'comida_repository.dart';
+import '../finanzas/presentation/providers/group_economics_providers.dart';
+import '../finanzas/presentation/providers/finances_providers.dart';
 
 part 'comida_provider.g.dart';
 
@@ -98,11 +100,15 @@ class FoodMutations extends _$FoodMutations {
     bool refreshMixtures = true,
     bool refreshCategories = true,
   }) async {
+    if (state.isLoading) throw StateError('Food mutation already pending');
     state = const AsyncLoading();
     final result = await AsyncValue.guard(operation);
     if (!ref.mounted) return;
     state = result;
     if (result case AsyncData()) {
+      ref.invalidate(groupEconomicsListProvider(farmId));
+      ref.invalidate(financeExpensesProvider(farmId));
+      ref.invalidate(breakEvenPointsProvider(farmId));
       if (refreshMixtures) ref.invalidate(foodMixturesProvider(farmId));
       if (refreshCategories) ref.invalidate(foodCategoriesProvider(farmId));
       return;

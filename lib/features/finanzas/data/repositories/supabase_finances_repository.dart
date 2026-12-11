@@ -37,13 +37,72 @@ final class SupabaseFinancesRepository implements FinancesRepository {
         'Expected an object response from list_finance_expenses.',
       );
     }
-    return FinanceExpensesSnapshotModel.fromJson(
+    final legacy = FinanceExpensesSnapshotModel.fromJson(
       Map<String, dynamic>.from(response),
+    );
+    final native = await _client.rpc(
+      'list_group_finance_expenses_v1',
+      params: {'p_granja_id': farmId},
+    );
+    if (native is! Map ||
+        native['contract_version'] != 'group-economics.forward.v3' ||
+        native['granja_id'] != farmId ||
+        legacy.farmId != farmId ||
+        native['role'] != legacy.role ||
+        native['can_edit'] != legacy.canEdit ||
+        (native['targets'] as List).any(
+          (row) =>
+              row['target_kind'] != 'group_period' || row['status'] != 'open',
+        ) ||
+        (native['expenses'] as List).any(
+          (row) => row['target_kind'] != 'group_period',
+        )) {
+      throw const FormatException('Invalid native expense projection');
+    }
+    final groups = FinanceExpensesSnapshotModel.fromJson(
+      Map<String, dynamic>.from(native),
+    );
+    if (legacy.targets.any(
+          (target) => target.kind == FinanceExpenseTargetKind.groupPeriod,
+        ) ||
+        legacy.expenses.any(
+          (expense) =>
+              expense.targetKind == FinanceExpenseTargetKind.groupPeriod,
+        )) {
+      throw const FormatException(
+        'Native expense appeared in the legacy projection',
+      );
+    }
+    final targets = {
+      for (final target in [...legacy.targets, ...groups.targets])
+        (target.kind, target.id): target,
+    };
+    final expenses = {
+      for (final expense in [...legacy.expenses, ...groups.expenses])
+        (expense.targetKind, expense.id): expense,
+    };
+    if (targets.length != legacy.targets.length + groups.targets.length ||
+        expenses.length != legacy.expenses.length + groups.expenses.length) {
+      throw const FormatException('Repeated expense projection identity');
+    }
+    return FinanceExpensesSnapshot(
+      farmId: farmId,
+      role: legacy.role,
+      canEdit: legacy.canEdit,
+      targets: List.unmodifiable(targets.values),
+      expenses: List.unmodifiable(expenses.values),
     );
   }
 
   @override
   Future<void> createExpense(String farmId, FinanceExpenseDraft draft) async {
+    if (draft.targetKind == FinanceExpenseTargetKind.groupPeriod) {
+      await _client.rpc(
+        'create_group_finance_expense_v1',
+        params: _nativeDraft(farmId, draft),
+      );
+      return;
+    }
     await _client.rpc(
       'create_finance_expense',
       params: _draftParams(farmId: farmId, draft: draft),
@@ -56,6 +115,26 @@ final class SupabaseFinancesRepository implements FinancesRepository {
     FinanceExpense expense,
     FinanceExpenseDraft draft,
   ) async {
+    if (draft.targetKind != expense.targetKind ||
+        draft.targetId != expense.targetId) {
+      throw ArgumentError('Expense source target is immutable');
+    }
+    if (expense.targetKind == FinanceExpenseTargetKind.groupPeriod) {
+      _editable(farmId, expense);
+      if (draft.targetKind != expense.targetKind ||
+          draft.targetId != expense.targetId) {
+        throw ArgumentError('Native expense target is immutable');
+      }
+      await _client.rpc(
+        'update_group_finance_expense_v1',
+        params: {
+          ..._nativeDraft(farmId, draft),
+          'p_expense_id': expense.id,
+          'p_expected_updated_at': expense.updatedAt.toUtc().toIso8601String(),
+        },
+      );
+      return;
+    }
     await _client.rpc(
       'update_finance_expense',
       params: {
@@ -68,6 +147,23 @@ final class SupabaseFinancesRepository implements FinancesRepository {
 
   @override
   Future<void> deleteExpense(String farmId, FinanceExpense expense) async {
+    if (expense.targetKind == FinanceExpenseTargetKind.groupPeriod) {
+      _editable(farmId, expense);
+      if (expense.operationId == null) {
+        throw ArgumentError('Missing native delete operation identity');
+      }
+      await _client.rpc(
+        'delete_group_finance_expense_v1',
+        params: {
+          'p_granja_id': farmId,
+          'p_operation_id': expense.operationId,
+          'p_expense_id': expense.id,
+          'p_period_id': expense.targetId,
+          'p_expected_updated_at': expense.updatedAt.toUtc().toIso8601String(),
+        },
+      );
+      return;
+    }
     await _client.rpc(
       'delete_finance_expense',
       params: {
@@ -78,6 +174,35 @@ final class SupabaseFinancesRepository implements FinancesRepository {
         'p_expected_updated_at': expense.updatedAt.toUtc().toIso8601String(),
       },
     );
+  }
+
+  static void _editable(String farmId, FinanceExpense expense) {
+    if (expense.farmId != farmId || !expense.canMutate) {
+      throw StateError(
+        'Native expense is read-only or belongs to another farm',
+      );
+    }
+  }
+
+  static Map<String, dynamic> _nativeDraft(
+    String farmId,
+    FinanceExpenseDraft draft,
+  ) {
+    if (draft.farmId != farmId ||
+        draft.operationId == null ||
+        !draft.amount.isFinite ||
+        draft.amount <= 0) {
+      throw ArgumentError('Invalid native expense scope or operation');
+    }
+    return {
+      'p_granja_id': farmId,
+      'p_operation_id': draft.operationId,
+      'p_period_id': draft.targetId,
+      'p_occurred_on': _date(draft.occurredOn),
+      'p_amount': draft.amount,
+      'p_category': draft.category,
+      'p_note': draft.note,
+    };
   }
 
   static List<Map<String, dynamic>> _rows(Object? value) {

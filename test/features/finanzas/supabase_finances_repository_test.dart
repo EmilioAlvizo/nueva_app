@@ -10,6 +10,94 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
   test(
+    'native expense list merges once and native CRUD retains IDs, farm and optimistic token',
+    () async {
+      final calls = <http.BaseRequest>[];
+      final repository = _repository((request) async {
+        calls.add(request);
+        if (request.url.path.endsWith('list_finance_expenses')) {
+          return _jsonResponse(_expenseSnapshot);
+        }
+        if (request.url.path.endsWith('list_group_finance_expenses_v1')) {
+          return _jsonResponse({
+            'contract_version': 'group-economics.forward.v3',
+            'granja_id': 'farm-1',
+            'role': 'editor',
+            'can_edit': true,
+            'targets': [
+              {
+                'target_kind': 'group_period',
+                'target_id': 'period-1',
+                'stable_key': 'group-period:period-1',
+                'target_label': 'rebaño 2',
+                'starts_on': '2026-09-01',
+                'closed_on': null,
+                'status': 'open',
+                'can_mutate': true,
+              },
+            ],
+            'expenses': [
+              {
+                'expense_id': 'native-expense',
+                'target_kind': 'group_period',
+                'target_id': 'period-1',
+                'stable_target_key': 'group-period:period-1',
+                'target_label': 'rebaño 2',
+                'occurred_on': '2026-09-20',
+                'amount': 25,
+                'category': 'Health',
+                'note': null,
+                'created_at': '2026-09-20T10:00:00Z',
+                'updated_at': '2026-09-20T12:00:00.123456Z',
+                'can_mutate': true,
+              },
+            ],
+          });
+        }
+        return _jsonResponse({});
+      });
+      final snapshot = await repository.getExpenses('farm-1');
+      expect(snapshot.expenses, hasLength(2));
+      expect(snapshot.totalAmount, 67.5);
+      final native = snapshot.expenses.singleWhere(
+        (expense) => expense.targetKind == FinanceExpenseTargetKind.groupPeriod,
+      );
+      final draft = FinanceExpenseDraft(
+        targetKind: FinanceExpenseTargetKind.groupPeriod,
+        targetId: native.targetId,
+        farmId: 'farm-1',
+        operationId: 'logical-submit',
+        occurredOn: DateTime(2026, 9, 20),
+        amount: 35,
+        category: 'Health',
+      );
+      await repository.createExpense('farm-1', draft);
+      await repository.createExpense('farm-1', draft);
+      await repository.updateExpense('farm-1', native, draft);
+      await repository.deleteExpense('farm-1', native);
+      expect(calls.map((call) => call.url.path), [
+        '/rest/v1/rpc/list_finance_expenses',
+        '/rest/v1/rpc/list_group_finance_expenses_v1',
+        '/rest/v1/rpc/create_group_finance_expense_v1',
+        '/rest/v1/rpc/create_group_finance_expense_v1',
+        '/rest/v1/rpc/update_group_finance_expense_v1',
+        '/rest/v1/rpc/delete_group_finance_expense_v1',
+      ]);
+      expect(_requestBody(calls[2]), _requestBody(calls[3]));
+      expect(
+        _requestBody(calls[4])['p_expected_updated_at'],
+        '2026-09-20T12:00:00.123456Z',
+      );
+      expect(_requestBody(calls[4])['p_operation_id'], 'logical-submit');
+      expect(_requestBody(calls[5])['p_period_id'], 'period-1');
+      await expectLater(
+        repository.createExpense('other-farm', draft),
+        throwsArgumentError,
+      );
+      expect(calls, hasLength(6));
+    },
+  );
+  test(
     'queries the view once with its explicit farm-scoped contract',
     () async {
       final requests = <http.BaseRequest>[];
@@ -50,21 +138,111 @@ void main() {
     },
   );
 
-  test('loads the unified farm expense snapshot in one RPC', () async {
-    final requests = <http.BaseRequest>[];
-    final repository = _repository((request) async {
-      requests.add(request);
-      return _jsonResponse(_expenseSnapshot);
-    });
+  test(
+    'reads legacy and native projections once each in the same farm',
+    () async {
+      final requests = <http.BaseRequest>[];
+      final repository = _repository((request) async {
+        requests.add(request);
+        return _jsonResponse(
+          request.url.path.endsWith('list_finance_expenses')
+              ? _expenseSnapshot
+              : _emptyNative,
+        );
+      });
 
-    final result = await repository.getExpenses('farm-1');
+      final result = await repository.getExpenses('farm-1');
 
-    expect(requests, hasLength(1));
-    expect(requests.single.url.path, '/rest/v1/rpc/list_finance_expenses');
-    expect(_requestBody(requests.single), {'p_granja_id': 'farm-1'});
-    expect(result.targets.single.kind, FinanceExpenseTargetKind.cycle);
-    expect(result.expenses.single.amount, 42.5);
-  });
+      expect(requests, hasLength(2));
+      expect(requests.first.url.path, '/rest/v1/rpc/list_finance_expenses');
+      expect(
+        requests.last.url.path,
+        '/rest/v1/rpc/list_group_finance_expenses_v1',
+      );
+      for (final request in requests) {
+        expect(_requestBody(request), {'p_granja_id': 'farm-1'});
+      }
+      expect(result.targets.single.kind, FinanceExpenseTargetKind.cycle);
+      expect(result.expenses.single.amount, 42.5);
+    },
+  );
+
+  test(
+    'native authorization error never falls back to a legacy mutation',
+    () async {
+      final calls = <http.BaseRequest>[];
+      final repository = _repository((request) async {
+        calls.add(request);
+        return http.Response(
+          jsonEncode({'code': '42501', 'message': 'Denied'}),
+          403,
+          headers: {'content-type': 'application/json'},
+        );
+      });
+      final draft = FinanceExpenseDraft(
+        targetKind: FinanceExpenseTargetKind.groupPeriod,
+        targetId: 'period-1',
+        farmId: 'farm-1',
+        operationId: 'op-1',
+        occurredOn: DateTime(2026, 9),
+        amount: 1,
+        category: 'Health',
+      );
+      await expectLater(
+        repository.createExpense('farm-1', draft),
+        throwsA(isA<PostgrestException>()),
+      );
+      expect(calls.map((request) => request.url.path), [
+        '/rest/v1/rpc/create_group_finance_expense_v1',
+      ]);
+    },
+  );
+
+  test(
+    'viewer can read closed native history but cannot mutate it or another farm',
+    () async {
+      final calls = <http.BaseRequest>[];
+      final repository = _repository((request) async {
+        calls.add(request);
+        final native = {
+          ..._emptyNative,
+          'role': 'viewer',
+          'can_edit': false,
+          'expenses': [
+            {
+              ...(_expenseSnapshot['expenses'] as List).single as Map,
+              'target_kind': 'group_period',
+              'target_id': 'closed-period',
+              'can_mutate': false,
+            },
+          ],
+        };
+        return _jsonResponse(
+          request.url.path.endsWith('list_finance_expenses')
+              ? {
+                  ..._expenseSnapshot,
+                  'role': 'viewer',
+                  'can_edit': false,
+                  'targets': [],
+                  'expenses': [],
+                }
+              : native,
+        );
+      });
+      final result = await repository.getExpenses('farm-1');
+      expect(result.canEdit, isFalse);
+      expect(result.expenses.single.canMutate, isFalse);
+      await expectLater(
+        repository.deleteExpense('farm-1', result.expenses.single),
+        throwsStateError,
+      );
+      await expectLater(
+        repository.deleteExpense('other-farm', result.expenses.single),
+        throwsStateError,
+      );
+      expect(calls, hasLength(2));
+    },
+  );
 
   test('creates an expense with a tagged immutable target', () async {
     final requests = <http.BaseRequest>[];
@@ -145,6 +323,15 @@ void main() {
     });
   });
 }
+
+final _emptyNative = <String, Object?>{
+  'contract_version': 'group-economics.forward.v3',
+  'granja_id': 'farm-1',
+  'role': 'editor',
+  'can_edit': true,
+  'targets': [],
+  'expenses': [],
+};
 
 final _viewRow = <String, Object?>{
   'fecha_inicio': '2026-07-01',

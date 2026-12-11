@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rancho/core/testing/app_widget_keys.dart';
+import 'package:rancho/l10n/app_localizations.dart';
 import 'package:rancho/features/animales/animales_provider.dart';
 import 'package:rancho/features/animales/animales_repository.dart'
     show AnimalesRepository;
@@ -12,6 +14,87 @@ import 'package:rancho/features/model/tipoAnimal/tipoAnimal.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 void main() {
+  testWidgets('group filter intersects search and preserves selection', (
+    tester,
+  ) async {
+    await _pumpSheet(tester);
+    final group = find.byKey(const ValueKey(AppWidgetKeys.bajaGroupFilter));
+    expect(group, findsOneWidget);
+    await tester.ensureVisible(group);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(find.text('Ponedoras').last, findsOneWidget);
+    await tester.tap(find.text('Ponedoras').last);
+    await tester.pumpAndSettle();
+    expect(find.text('#22 · Gallinas'), findsOneWidget);
+    expect(find.text('#24 · Gallinas'), findsNothing);
+    expect(find.text('#25 · Gallinas'), findsNothing);
+    expect(
+      tester
+          .widgetList<CheckboxListTile>(find.byType(CheckboxListTile))
+          .every((tile) => tile.value == false),
+      isTrue,
+    );
+    final selected = find.widgetWithText(CheckboxListTile, '#22 · Gallinas');
+    await tester.ensureVisible(selected);
+    await tester.tap(selected);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(group);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Recría').last);
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(InputChip, '#22 · Ponedoras'), findsOneWidget);
+    expect(find.text('1 animal seleccionado'), findsOneWidget);
+    expect(find.text('#24 · Gallinas'), findsOneWidget);
+    final search = find.byKey(const Key('baja-search-field'));
+    await tester.ensureVisible(search);
+    await tester.enterText(search, '22');
+    await tester.pump();
+    expect(find.byType(CheckboxListTile), findsNothing);
+    expect(find.widgetWithText(InputChip, '#22 · Ponedoras'), findsOneWidget);
+    await tester.enterText(search, '');
+    await tester.ensureVisible(group);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Todos').last);
+    await tester.pumpAndSettle();
+    expect(find.text('#25 · Gallinas'), findsOneWidget);
+    expect(find.widgetWithText(InputChip, '#22 · Ponedoras'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('type change resets group and clears selection', (tester) async {
+    await _pumpSheet(tester);
+    final group = find.byKey(const ValueKey(AppWidgetKeys.bajaGroupFilter));
+    expect(group, findsOneWidget);
+    await tester.ensureVisible(group);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ponedoras').last);
+    await tester.pumpAndSettle();
+    final selected = find.widgetWithText(CheckboxListTile, '#22 · Gallinas');
+    await tester.ensureVisible(selected);
+    await tester.tap(selected);
+    await tester.pumpAndSettle();
+    final type = find.byKey(const Key('baja-animal-type-dropdown'));
+    await tester.ensureVisible(type);
+    await tester.tap(type);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Borregos').last);
+    await tester.pumpAndSettle();
+    expect(find.text('#26 · Borregos'), findsOneWidget);
+    expect(find.byType(InputChip), findsNothing);
+    expect(find.text('No hay animales seleccionados'), findsOneWidget);
+    await tester.ensureVisible(group);
+    await tester.tap(group);
+    await tester.pumpAndSettle();
+    expect(find.text('Ponedoras'), findsNothing);
+    await tester.tap(find.text('Todos').last);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('compact controls and type popup preserve accessible geometry', (
     tester,
   ) async {
@@ -125,6 +208,8 @@ Future<void> _pumpSheet(
     ProviderScope(
       overrides: [animalesRepositoryProvider.overrideWithValue(repository)],
       child: MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         theme: isDark ? ThemeData.dark(useMaterial3: true) : null,
         home: Scaffold(
           body: RegistrarBajaSheet(
@@ -146,6 +231,12 @@ class _FakeAnimalesRepository extends AnimalesRepository {
   @override
   Future<List<TipoAnimal>> getTipos(String granjaId) async => const [
     TipoAnimal(
+      id: 'type-2',
+      granjaId: 'farm-1',
+      nombre: 'Borregos',
+      createdBy: 'user-1',
+    ),
+    TipoAnimal(
       id: 'type-1',
       granjaId: 'farm-1',
       nombre: 'Gallinas',
@@ -162,6 +253,30 @@ class _FakeAnimalesRepository extends AnimalesRepository {
   Future<List<Animal>> getAnimales(String granjaId) async => [
     _animal(id: 'eligible', bracelet: 22, date: DateTime(2024, 1, 22)),
     _animal(id: 'future', bracelet: 13, date: DateTime(2025, 1, 13)),
+    _animal(id: 'same-group', bracelet: 23, date: DateTime(2024, 1, 22)),
+    _animal(
+      id: 'other-group',
+      bracelet: 24,
+      date: DateTime(2024, 1, 22),
+      groupId: 'group-2',
+      groupName: 'Recría',
+    ),
+    _animal(
+      id: 'ungrouped',
+      bracelet: 25,
+      date: DateTime(2024, 1, 22),
+      groupId: null,
+      groupName: 'Sin grupo',
+    ),
+    _animal(
+      id: 'other-type',
+      bracelet: 26,
+      date: DateTime(2024, 1, 22),
+      groupId: 'group-3',
+      groupName: 'Rebaño',
+      typeId: 'type-2',
+      typeName: 'Borregos',
+    ),
   ];
 
   @override
@@ -172,15 +287,20 @@ Animal _animal({
   required String id,
   required int bracelet,
   required DateTime date,
+  String? groupId = 'group-1',
+  String groupName = 'Ponedoras',
+  String typeId = 'type-1',
+  String typeName = 'Gallinas',
 }) => Animal(
   id: id,
   granjaId: 'farm-1',
-  tipoAnimalId: 'type-1',
+  tipoAnimalId: typeId,
+  grupoId: groupId,
   brazalete: bracelet,
   fechaAdquisicion: date,
   activo: true,
-  tipoNombre: 'Gallinas',
-  grupoNombre: 'Ponedoras',
+  tipoNombre: typeName,
+  grupoNombre: groupName,
 );
 
 SupabaseClient _buildClient() {

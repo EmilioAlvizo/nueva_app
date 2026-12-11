@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:rancho/core/testing/app_widget_keys.dart';
 import 'package:rancho/core/theme/app_theme.dart';
 import 'package:rancho/core/theme/finance_theme.dart';
+import 'package:rancho/features/animales/animales_provider.dart';
 import 'package:rancho/features/ciclos/domain/cycle_models.dart';
 import 'package:rancho/features/ciclos/domain/economics_v2_models.dart';
 import 'package:rancho/features/ciclos/domain/economics_v2_repository.dart';
@@ -15,10 +16,14 @@ import 'package:rancho/features/finanzas/domain/entities/break_even_point.dart';
 import 'package:rancho/features/finanzas/domain/entities/finance_expense.dart';
 import 'package:rancho/features/finanzas/domain/repositories/finances_repository.dart';
 import 'package:rancho/features/finanzas/presentation/providers/finances_providers.dart';
+import 'package:rancho/features/finanzas/presentation/providers/group_economics_providers.dart';
 import 'package:rancho/features/finanzas/presentation/screens/finances_screen.dart';
 import 'package:rancho/features/finanzas/presentation/widgets/finance_tab_bar.dart';
 import 'package:rancho/features/finanzas/presentation/widgets/meat_break_even_card.dart';
+import 'package:rancho/features/model/grupo/grupo.dart';
 import 'package:rancho/l10n/app_localizations.dart';
+
+import 'fixtures/group_economics_fixtures.dart';
 
 void main() {
   testWidgets('horizontal swipes navigate all five tabs and back', (
@@ -343,7 +348,46 @@ void main() {
     expect(meat, findsOneWidget);
     expect(egg, findsOneWidget);
     expect(tester.getTopLeft(meat).dy, lessThan(tester.getTopLeft(egg).dy));
+    expect(
+      find.text('Resultados anteriores de Carne por ciclo'),
+      findsOneWidget,
+    );
+    expect(find.text('Equilibrio de postura por mezcla'), findsOneWidget);
   });
+
+  testWidgets(
+    'inventory error does not erase valid legacy cards and has its own retry',
+    (tester) async {
+      var inventoryCalls = 0;
+      await _pumpScreen(
+        tester,
+        repository: _ValueRepository([_point]),
+        inventoryLoader: () async {
+          inventoryCalls++;
+          if (inventoryCalls == 1) throw StateError('PRIVATE inventory error');
+          return const [];
+        },
+      );
+      await _flushAsync(tester);
+      expect(
+        _key(AppWidgetKeys.financeBreakEvenCard(_point.mixtureId)),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('No pudimos cargar el inventario'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('PRIVATE'), findsNothing);
+      await tester.ensureVisible(find.text('Reintentar inventario'));
+      await tester.tap(find.text('Reintentar inventario'));
+      await _flushAsync(tester);
+      expect(inventoryCalls, 2);
+      expect(
+        _key(AppWidgetKeys.financeBreakEvenCard(_point.mixtureId)),
+        findsOneWidget,
+      );
+    },
+  );
 
   testWidgets('keeps valid egg cards when the V2 summary request fails', (
     tester,
@@ -459,10 +503,18 @@ Future<ProviderContainer> _pumpScreen(
   EconomicsV2Repository? economicsRepository,
   Brightness brightness = Brightness.light,
   double textScale = 1,
+  Future<List<Grupo>> Function()? inventoryLoader,
 }) async {
   final container = ProviderContainer.test(
     overrides: [
       financesRepositoryProvider.overrideWithValue(repository),
+      gruposProvider('farm-1').overrideWith(
+        (ref) async =>
+            inventoryLoader == null ? const <Grupo>[] : inventoryLoader(),
+      ),
+      groupEconomicsRepositoryProvider.overrideWithValue(
+        EmptyGroupRepository(),
+      ),
       cycleAccessProvider(
         'farm-1',
       ).overrideWithValue(const AsyncData(CycleAccess(CycleRole.viewer))),

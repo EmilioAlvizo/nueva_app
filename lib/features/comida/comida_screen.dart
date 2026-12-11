@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/supabase/native_mutation_failure.dart';
 
 import '../../core/theme/app_colors.dart';
 import 'comida_models.dart';
@@ -11,6 +11,11 @@ import 'widgets/category_card.dart';
 import 'widgets/comida_metrics.dart';
 import 'widgets/comida_states.dart';
 import 'widgets/mixture_card.dart';
+import '../../core/extensions/localization_extension.dart';
+import '../animales/animales_provider.dart';
+import '../animales/group_meat_providers.dart';
+import '../finanzas/domain/entities/group_economics.dart';
+import 'group_feed_operation.dart';
 
 enum ComidaTab { mixtures, categories }
 
@@ -26,6 +31,7 @@ class ComidaScreen extends ConsumerStatefulWidget {
 class _ComidaScreenState extends ConsumerState<ComidaScreen> {
   late final PageController _pageController;
   ComidaTab _activeTab = ComidaTab.mixtures;
+  final _pendingDeletes = <String, GroupFeedOperation>{};
 
   @override
   void initState() {
@@ -43,8 +49,12 @@ class _ComidaScreenState extends ConsumerState<ComidaScreen> {
   Widget build(BuildContext context) {
     final access = ref.watch(foodAccessProvider(widget.granjaId));
     final mutation = ref.watch(foodMutationsProvider);
+    final nativeMutation = ref.watch(
+      groupMeatMutationProvider(widget.granjaId),
+    );
     final canEdit = switch (access) {
-      AsyncData(:final value) => value.canEdit && !mutation.isLoading,
+      AsyncData(:final value) =>
+        value.canEdit && !mutation.isLoading && !nativeMutation.isLoading,
       _ => false,
     };
     return Scaffold(
@@ -117,8 +127,13 @@ class _ComidaScreenState extends ConsumerState<ComidaScreen> {
   }
 
   Future<void> _openMixtureForm(FoodMixture? mixture) async {
+    final context = this.context;
     late final List<FoodCategory> categoryValues;
     late final List<FoodGroup> groupValues;
+    GroupFeedEditContext? nativeContext;
+    List<GroupEconomicsPeriod> periods = const [];
+    Map<String, String> purposeLabels = const {};
+    var resolvedMixture = mixture;
     try {
       final values = await (
         ref.read(foodCategoriesProvider(widget.granjaId).future),
@@ -126,13 +141,46 @@ class _ComidaScreenState extends ConsumerState<ComidaScreen> {
       ).wait;
       categoryValues = values.$1;
       groupValues = values.$2;
+      if (!context.mounted) return;
+      final nativeRepository = ref.read(groupMeatRepositoryProvider);
+      if (mixture != null && mixture.requiresGroupContext) {
+        nativeContext = await nativeRepository.feedContext(
+          widget.granjaId,
+          mixture.id,
+        );
+        if (!context.mounted) return;
+        if (!nativeContext.canEdit || !nativeContext.isOpen) {
+          _snack(context.l10n.groupFoodReadOnly, isError: true);
+          return;
+        }
+        resolvedMixture = nativeContext.toMixture(mixture, categoryValues);
+      } else if (mixture == null) {
+        periods = await nativeRepository.periods(widget.granjaId);
+        if (!context.mounted) return;
+        if (periods.any((period) => period.source == GroupMetricsSource.live)) {
+          final purposes = await ref.read(
+            propositosProvider(widget.granjaId).future,
+          );
+          if (!context.mounted) return;
+          purposeLabels = {
+            for (final purpose in purposes) purpose.id: purpose.nombre,
+          };
+          if (periods.any(
+            (period) =>
+                period.source == GroupMetricsSource.live &&
+                !purposeLabels.containsKey(period.purposeId),
+          )) {
+            throw const FormatException('Actual purpose catalog is incomplete');
+          }
+        }
+      }
     } catch (_) {
-      if (mounted) {
-        _snack('No pudimos cargar categorías y grupos.', isError: true);
+      if (context.mounted) {
+        _snack(context.l10n.groupMeatMutationError, isError: true);
       }
       return;
     }
-    if (!mounted) return;
+    if (!context.mounted) return;
     if (categoryValues.isEmpty && mixture == null) {
       _snack(
         'Crea al menos una categoría antes de registrar una mezcla.',
@@ -156,12 +204,16 @@ class _ComidaScreenState extends ConsumerState<ComidaScreen> {
         farmId: widget.granjaId,
         categories: categoryValues,
         groups: groupValues,
-        mixture: mixture,
+        mixture: resolvedMixture,
+        periods: periods,
+        purposeLabels: purposeLabels,
+        nativeContext: nativeContext,
       ),
     );
   }
 
   Future<void> _confirmMixtureDelete(FoodMixture mixture) async {
+    final context = this.context;
     final confirmed = await _confirm(
       title: 'Eliminar mezcla',
       message:
@@ -169,11 +221,34 @@ class _ComidaScreenState extends ConsumerState<ComidaScreen> {
     );
     if (!confirmed || !mounted) return;
     try {
+      if (mixture.requiresGroupContext) {
+        var request = _pendingDeletes[mixture.id];
+        if (request == null) {
+          final source = await ref
+              .read(groupMeatRepositoryProvider)
+              .feedContext(widget.granjaId, mixture.id);
+          if (!context.mounted) return;
+          if (!source.canEdit || !source.isOpen) {
+            _snack(context.l10n.groupFoodReadOnly, isError: true);
+            return;
+          }
+          request = GroupFeedOperation.delete(source);
+          _pendingDeletes[mixture.id] = request;
+        }
+        await ref
+            .read(groupMeatMutationProvider(widget.granjaId).notifier)
+            .writeFeed(request);
+        if (!context.mounted) return;
+        _pendingDeletes.remove(mixture.id);
+        _snack('Mezcla eliminada.');
+        return;
+      }
       await ref
           .read(foodMutationsProvider.notifier)
           .deleteMixture(farmId: widget.granjaId, mixtureId: mixture.id);
       if (mounted) _snack('Mezcla eliminada.');
     } catch (error) {
+      if (isConfirmedNativeRejection(error)) _pendingDeletes.remove(mixture.id);
       if (mounted) _snack(_errorMessage(error), isError: true);
     }
   }
@@ -230,11 +305,7 @@ class _ComidaScreenState extends ConsumerState<ComidaScreen> {
     );
   }
 
-  static String _errorMessage(Object error) => switch (error) {
-    PostgrestException(:final message) => message,
-    ArgumentError(:final message) => '$message',
-    _ => 'No se pudo completar la operación.',
-  };
+  String _errorMessage(Object error) => context.l10n.groupMeatMutationError;
 }
 
 class _SegmentedTabs extends StatelessWidget {

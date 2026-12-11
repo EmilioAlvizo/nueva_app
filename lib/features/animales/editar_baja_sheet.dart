@@ -1,5 +1,7 @@
 // lib/features/animales/widgets/editar_baja_sheet.dart
 import 'package:flutter/material.dart';
+import '../../core/extensions/localization_extension.dart';
+import 'animal_mutation_error.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -15,11 +17,7 @@ class EditarBajaSheet extends ConsumerStatefulWidget {
   final BajaAnimal baja;
   final bool isDark;
 
-  const EditarBajaSheet({
-    super.key,
-    required this.baja,
-    required this.isDark,
-  });
+  const EditarBajaSheet({super.key, required this.baja, required this.isDark});
 
   @override
   ConsumerState<EditarBajaSheet> createState() => _EditarBajaSheetState();
@@ -285,7 +283,9 @@ class _EditarBajaSheetState extends ConsumerState<EditarBajaSheet> {
           ? null
           : double.tryParse(importeTexto.replaceAll(',', '.'));
 
-      await ref.read(animalesRepositoryProvider).actualizarBaja(
+      await ref
+          .read(animalesRepositoryProvider)
+          .actualizarBaja(
             id: widget.baja.id,
             razonBajaId: _razonBajaId,
             fechaBaja: _fechaBaja,
@@ -299,14 +299,14 @@ class _EditarBajaSheetState extends ConsumerState<EditarBajaSheet> {
 
       if (mounted) {
         Navigator.pop(context);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Baja actualizada')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Baja actualizada')));
       }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error al guardar: $e')),
+          SnackBar(content: Text(animalMutationError(e, context.l10n))),
         );
       }
     } finally {
@@ -340,7 +340,9 @@ class _RazonSelector extends StatelessWidget {
           label: Text(r.nombre),
           selected: activo,
           onSelected: (_) => onSelected(r.id),
-          selectedColor: Theme.of(context).colorScheme.primary.withValues(alpha: 0.18),
+          selectedColor: Theme.of(
+            context,
+          ).colorScheme.primary.withValues(alpha: 0.18),
           labelStyle: TextStyle(
             fontWeight: activo ? FontWeight.w700 : FontWeight.w500,
             color: activo

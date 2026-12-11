@@ -9,6 +9,268 @@ class AppLocalizationsEs extends AppLocalizations {
   AppLocalizationsEs([String locale = 'es']) : super(locale);
 
   @override
+  String get groupMeatSaleCurrentAction => 'Vender inventario actual';
+
+  @override
+  String get groupMeatSaleKg => 'Peso real de venta (kg)';
+
+  @override
+  String get groupMeatSaleInvalid =>
+      'Indica el peso real positivo y el importe de la venta.';
+
+  @override
+  String get groupMeatSaleScope =>
+      'Selecciona animales de un solo grupo físico y propósito para esta venta. No se dividirá el importe entre periodos.';
+
+  @override
+  String get groupMeatSalePhysical =>
+      'Venta del inventario físico actual. El historial y los ingresos de ciclos anteriores se conservan por separado.';
+
+  @override
+  String get animalMutationAccessDenied =>
+      'No tienes acceso para realizar esta operación. Comprueba tu sesión y tus permisos.';
+
+  @override
+  String get animalMutationClosed =>
+      'El periodo está cerrado y sus registros son de solo lectura. No se realizaron cambios.';
+
+  @override
+  String get animalMutationInvalid =>
+      'La operación fue rechazada. Revisa la fecha, el importe, los datos seleccionados y si el registro cambió antes de reintentar.';
+
+  @override
+  String get animalMutationCapturedRefusal =>
+      'La operación fue rechazada para proteger los datos. Esta acción no está disponible para animales capturados o sus registros asociados cuando requiere una operación económica compatible. No se usó una ruta alternativa.';
+
+  @override
+  String get groupFoodDestination => 'Destino económico del alimento';
+
+  @override
+  String get groupFoodLegacyDestination =>
+      'Sin captura de Carne (postura, ornamental o registro anterior)';
+
+  @override
+  String groupFoodPeriodLabel(String purpose, String start) {
+    return '$purpose · desde $start';
+  }
+
+  @override
+  String get groupFoodReadOnly =>
+      'El alimento pertenece a un periodo cerrado o no tienes permiso para modificarlo. Se conserva como historial de solo lectura.';
+
+  @override
+  String get groupFoodCaptured =>
+      'Alimento capturado en el periodo de Carne. El grupo y el periodo no se pueden cambiar.';
+
+  @override
+  String get financeExpenseGroupTarget => 'Periodo de Carne del grupo';
+
+  @override
+  String get financeExpensePendingRetry =>
+      'Hay una operación pendiente de confirmar. Reintenta el mismo envío antes de iniciar otro.';
+
+  @override
+  String get financeExpenseRetryPending => 'Reintentar envío';
+
+  @override
+  String groupMeatMetrics(String summary, String active, String saleKg) {
+    return '$summary • $active activos • $saleKg kg de venta';
+  }
+
+  @override
+  String get groupMeatBaselineAction => 'Activar base prospectiva de Carne';
+
+  @override
+  String get groupMeatBaselineExplanation =>
+      'Esta activación incluye todos los animales activos del propósito de Carne elegido. Conserva sus costos conocidos y requiere indicar los desconocidos. El periodo empieza en el instante del servidor; no importa alimento, gastos ni ventas de ciclos anteriores.';
+
+  @override
+  String get groupMeatPurpose => 'Propósito de Carne';
+
+  @override
+  String get groupMeatChoosePurpose =>
+      'Selecciona explícitamente el propósito de Carne.';
+
+  @override
+  String get groupMeatBaselineEmpty =>
+      'No hay animales activos para el propósito seleccionado.';
+
+  @override
+  String get groupMeatBaselineConfirm => 'Confirmar activación prospectiva';
+
+  @override
+  String groupMeatBaselineAnimal(int number) {
+    return 'Animal $number';
+  }
+
+  @override
+  String get groupMeatKnownCost => 'Costo conocido (solo lectura)';
+
+  @override
+  String get groupMeatMissingCost =>
+      'Costo desconocido: indica un valor explícito';
+
+  @override
+  String get groupMeatIndividualCosts =>
+      'Costos individuales (opcional, uno por línea, en el orden de los animales)';
+
+  @override
+  String get groupMeatAdmissionScope =>
+      'El alta y el periodo de Carne se registran juntos. El periodo comienza hoy según la fecha UTC del servidor, no en la fecha de adquisición.';
+
+  @override
+  String get groupMeatPendingRetry =>
+      'Hay un envío pendiente de confirmar. Reintenta el mismo envío; sus datos e identificadores se conservan sin cambios.';
+
+  @override
+  String get groupMeatMutationError =>
+      'No se pudo confirmar la operación. Comprueba tu acceso y la conexión y reintenta el mismo envío. No se usó el registro anterior como alternativa.';
+
+  @override
+  String get groupMeatCostError =>
+      'Indica un costo total en centavos o todos los costos individuales. Un costo desconocido no equivale a cero; si indicas ambos, deben sumar exactamente lo mismo.';
+
+  @override
+  String get groupMeatBaselineRequired =>
+      'Este grupo ya contiene animales de Carne sin periodo. Activa primero una base prospectiva explícita desde el grupo; no se importarán los hechos de ciclos anteriores.';
+
+  @override
+  String get financePhysicalGroupsHeading => 'Grupos de la granja';
+
+  @override
+  String get financePhysicalGroupsScope =>
+      'Cada grupo muestra sus periodos de Carne cargados. Crear un grupo no inicia un periodo económico.';
+
+  @override
+  String get financePhysicalCoveragePending =>
+      'Sin cobertura completa: puede haber periodos de Carne en páginas pendientes.';
+
+  @override
+  String get financePhysicalNoMeatPeriods =>
+      'No hay periodos de Carne registrados.';
+
+  @override
+  String get financePhysicalNoActiveMeat => 'No hay periodo de Carne activo.';
+
+  @override
+  String get financePhysicalInventoryError =>
+      'No pudimos cargar el inventario de grupos. Los resultados anteriores se muestran por separado.';
+
+  @override
+  String get financePhysicalInventoryRetry => 'Reintentar inventario';
+
+  @override
+  String get financePhysicalInventoryEmpty =>
+      'No hay grupos en el inventario consultado.';
+
+  @override
+  String financePhysicalGroupIdentity(String id) {
+    return 'Grupo: $id';
+  }
+
+  @override
+  String get financePhysicalUnmatchedPeriods =>
+      'Periodos de Carne sin grupo coincidente en el inventario consultado';
+
+  @override
+  String get financePhysicalEconomicsDisabled =>
+      'La consulta económica de Carne no está habilitada.';
+
+  @override
+  String get financeLegacyMeatHeading =>
+      'Resultados anteriores de Carne por ciclo';
+
+  @override
+  String get financeLegacyEggHeading => 'Equilibrio de postura por mezcla';
+
+  @override
+  String get financeGroupsTitle => 'Grupos — Carne';
+
+  @override
+  String get financeGroupsEmpty => 'Aún no hay periodos de grupos de carne.';
+
+  @override
+  String get financeGroupsError =>
+      'No pudimos consultar los grupos. Comprueba tu acceso, la disponibilidad del servicio y la conexión.';
+
+  @override
+  String get financeGroupsAppendError =>
+      'No pudimos cargar más periodos. Los resultados anteriores se conservan.';
+
+  @override
+  String get financeGroupsLoadMore => 'Cargar más periodos';
+
+  @override
+  String get financeGroupsLive => 'Datos actuales · periodo abierto';
+
+  @override
+  String get financeGroupsSnapshot => 'Instantánea guardada · periodo cerrado';
+
+  @override
+  String get financeGroupsReadOnly =>
+      'Resultados reales por periodo de ocupación. Solo consulta; sin proyecciones ni agregación con ciclos.';
+
+  @override
+  String get financeGroupsRefresh => 'Actualizar periodos';
+
+  @override
+  String get financeGroupsLoading => 'Cargando periodos de grupos';
+
+  @override
+  String financeGroupsPeriod(String start, String end) {
+    return 'Periodo: $start → $end';
+  }
+
+  @override
+  String financeGroupsSnapshotReference(String id) {
+    return 'Instantánea: $id';
+  }
+
+  @override
+  String financeGroupsReadPosition(int position) {
+    return 'Posición de lectura: $position';
+  }
+
+  @override
+  String financeGroupsMetricsVersion(String version) {
+    return 'Contrato de métricas: $version';
+  }
+
+  @override
+  String financeGroupsMetric(String metric) {
+    String _temp0 = intl.Intl.selectLogic(metric, {
+      'animalCount': 'Animales del periodo',
+      'activeAnimalCount': 'Animales activos',
+      'exitedAnimalCount': 'Animales que salieron',
+      'soldAnimalCount': 'Animales vendidos',
+      'feedSourceCount': 'Fuentes de alimento',
+      'feedKgTotal': 'Alimento consumido (kg)',
+      'feedCost': 'Costo de alimentación',
+      'acquisitionCost': 'Costo de adquisición',
+      'directExpenseTotal': 'Gastos directos',
+      'saleCount': 'Ventas',
+      'saleableKg': 'Peso de venta (kg)',
+      'animalSaleRevenue': 'Ingresos reales por ventas',
+      'totalCost': 'Costo total real',
+      'profit': 'Resultado real',
+      'realizedPricePerKg': 'Precio realizado por kg',
+      'breakEvenKg': 'Equilibrio (kg)',
+      'balancePerAnimal': 'Resultado por animal',
+      'other': 'Métrica no disponible',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get financeGroupsOpenUntil => 'En curso';
+
+  @override
+  String get financeGroupsUnavailable => 'No disponible';
+
+  @override
+  String get financeGroupsRetry => 'Reintentar consulta';
+
+  @override
   String get financesTitle => 'Finanzas';
 
   @override

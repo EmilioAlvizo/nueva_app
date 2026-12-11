@@ -6,10 +6,12 @@ import '../../../../core/theme/app_layout.dart';
 import '../../../../core/theme/finance_theme.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../../../ciclos/domain/economics_v2_models.dart';
+import '../../domain/entities/group_economics.dart';
 
 final class MeatBreakEvenCardViewData {
   const MeatBreakEvenCardViewData({
-    required this.cycleId,
+    String? cycleId,
+    String? periodId,
     required this.title,
     required this.subtitle,
     required this.breakEvenLabel,
@@ -26,9 +28,15 @@ final class MeatBreakEvenCardViewData {
     required this.metricsText,
     required this.footerText,
     required this.semanticsLabel,
-  });
+  }) : assert((cycleId == null) != (periodId == null)),
+       _cycleId = cycleId,
+       _periodId = periodId;
 
-  final String cycleId;
+  final String? _cycleId;
+  final String? _periodId;
+  String get cardId => _periodId ?? _cycleId!;
+  // Compatibility for existing Cycle presentation callers, not a domain ID.
+  String get cycleId => cardId;
   final String title;
   final String subtitle;
   final String breakEvenLabel;
@@ -48,6 +56,91 @@ final class MeatBreakEvenCardViewData {
 }
 
 abstract final class MeatBreakEvenCardDataMapper {
+  static MeatBreakEvenCardViewData mapGroupPeriod({
+    required GroupEconomicsPeriod period,
+    required String groupName,
+    required DateTime today,
+    required AppLocalizations l10n,
+  }) {
+    final values = period.metrics;
+    String money(num? value) => value == null
+        ? l10n.financeMeatBreakEvenUnavailable
+        : value.toDouble().formatCompactCurrency(l10n);
+    final acquisition = values[GroupMetric.acquisitionCost];
+    final direct = values[GroupMetric.directExpenseTotal];
+    final total = values[GroupMetric.totalCost];
+    final revenue = values[GroupMetric.animalSaleRevenue];
+    final count = values[GroupMetric.animalCount];
+    final sales = values[GroupMetric.saleCount];
+    final feedKg = values[GroupMetric.feedKgTotal];
+    final balance =
+        revenue != null && total != null && count != null && count > 0
+        ? (revenue - total) / count
+        : null;
+    final title = l10n.financeMeatBreakEvenTitle(groupName);
+    final resultValue = money(balance);
+    final totalValue = money(total);
+    final revenueValue = money(revenue);
+    final baseMetrics = count != null && sales != null && feedKg != null
+        ? l10n.financeMeatBreakEvenMetrics(
+            count.toInt(),
+            sales.toInt(),
+            feedKg.toDouble().formatDecimal(l10n),
+          )
+        : l10n.financeMeatBreakEvenUnavailable;
+    final metricsText = l10n.groupMeatMetrics(
+      baseMetrics,
+      values[GroupMetric.activeAnimalCount]?.toString() ??
+          l10n.financeMeatBreakEvenUnavailable,
+      values[GroupMetric.saleableKg]?.toDouble().formatDecimal(l10n) ??
+          l10n.financeMeatBreakEvenUnavailable,
+    );
+    final start = DateTime.utc(
+      period.startsOn.year,
+      period.startsOn.month,
+      period.startsOn.day,
+    );
+    final clock = today.toUtc();
+    final endpoint = period.closedOn ?? clock;
+    final end = DateTime.utc(endpoint.year, endpoint.month, endpoint.day);
+    final days = end.difference(start).inDays + 1;
+    final footer = l10n.financeMeatBreakEvenPeriod(
+      start.formatShortDate(l10n),
+      end.formatShortDate(l10n),
+      days < 1 ? 1 : days,
+    );
+    return MeatBreakEvenCardViewData(
+      periodId: period.periodId,
+      title: title,
+      subtitle: period.source == GroupMetricsSource.live
+          ? l10n.financeGroupsLive
+          : l10n.financeGroupsSnapshot,
+      breakEvenLabel: l10n.financeMeatBreakEvenLabel,
+      resultValue: resultValue,
+      resultUnit: l10n.financeMeatBreakEvenPerAnimal,
+      totalCostValue: totalValue,
+      totalCostsLabel: l10n.financeMeatBreakEvenTotalCosts,
+      feedLabel: l10n.financeMeatBreakEvenFeed,
+      feedValue: money(values[GroupMetric.feedCost]),
+      extrasLabel: l10n.financeMeatBreakEvenExtras,
+      extrasValue: money(
+        acquisition == null || direct == null ? null : acquisition + direct,
+      ),
+      revenueValue: revenueValue,
+      revenueLabel: l10n.financeMeatBreakEvenRevenue,
+      metricsText: metricsText,
+      footerText: footer,
+      semanticsLabel: l10n.financeMeatBreakEvenSemantics(
+        title,
+        resultValue,
+        totalValue,
+        revenueValue,
+        metricsText,
+        footer,
+      ),
+    );
+  }
+
   static MeatBreakEvenCardViewData map({
     required EconomicsV2CycleSummary summary,
     required EconomicsV2MeatCycleMetrics metrics,
@@ -117,7 +210,7 @@ class MeatBreakEvenCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final finance = FinanceTheme.of(context);
     return Semantics(
-      key: ValueKey(AppWidgetKeys.financeMeatBreakEvenCard(data.cycleId)),
+      key: ValueKey(AppWidgetKeys.financeMeatBreakEvenCard(data.cardId)),
       container: true,
       label: data.semanticsLabel,
       child: Card.filled(
@@ -129,7 +222,7 @@ class MeatBreakEvenCard extends StatelessWidget {
         ),
         child: Stack(
           children: [
-            MeatBreakEvenDecoration(cycleId: data.cycleId),
+            MeatBreakEvenDecoration(cycleId: data.cardId),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -214,7 +307,7 @@ class MeatBreakEvenRing extends StatelessWidget {
     return SizedBox.square(
       dimension: dimension,
       child: DecoratedBox(
-        key: ValueKey(AppWidgetKeys.financeMeatBreakEvenRing(data.cycleId)),
+        key: ValueKey(AppWidgetKeys.financeMeatBreakEvenRing(data.cardId)),
         decoration: BoxDecoration(
           color: finance.cycleSurface,
           shape: BoxShape.circle,
@@ -232,6 +325,8 @@ class MeatBreakEvenRing extends StatelessWidget {
               children: [
                 Text(
                   data.resultValue,
+                  maxLines: 1,
+                  softWrap: false,
                   textAlign: TextAlign.center,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                     color: finance.cycleOnSurface,
@@ -283,7 +378,7 @@ class MeatBreakEvenHeader extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.sm),
         DecoratedBox(
-          key: ValueKey(AppWidgetKeys.financeMeatBreakEvenChip(data.cycleId)),
+          key: ValueKey(AppWidgetKeys.financeMeatBreakEvenChip(data.cardId)),
           decoration: BoxDecoration(
             color: finance.cyclePositiveAction,
             borderRadius: BorderRadius.circular(AppRadii.full),
@@ -317,9 +412,40 @@ class MeatBreakEvenEconomicPanels extends StatelessWidget {
     final textScale = MediaQuery.textScalerOf(context).scale(1);
     return LayoutBuilder(
       builder: (context, constraints) {
+        final textTheme = Theme.of(context).textTheme;
+        final costStyle = textTheme.bodyMedium?.copyWith(
+          fontWeight: FontWeight.w800,
+          fontSize: AppSizes.financeMetricValueFont,
+        );
+        final costValues = [
+          data.totalCostValue,
+          data.feedValue,
+          data.extrasValue,
+        ];
+        final costWidth =
+            costValues.fold<double>(0, (width, value) {
+              final measured = MeatBreakEvenCostLine.measure(
+                context,
+                value,
+                costStyle,
+              );
+              return measured > width ? measured : width;
+            }) +
+            AppSpacing.md * 2 +
+            AppSpacing.xs * 2;
+        final revenueWidth =
+            MeatBreakEvenCostLine.measure(
+              context,
+              data.revenueValue,
+              textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w900),
+            ) +
+            AppSpacing.md * 2;
+        final panelWidth = constraints.maxWidth - AppSpacing.sm;
         final stacked =
             constraints.maxWidth <
-            AppSizes.financeMeatCardBreakpoint * textScale;
+                AppSizes.financeMeatCardBreakpoint * textScale ||
+            costWidth > panelWidth * 3 / 5 ||
+            revenueWidth > panelWidth * 2 / 5;
         final costs = MeatBreakEvenCostsPanel(data: data);
         final revenue = MeatBreakEvenRevenuePanel(data: data);
         if (stacked) {
@@ -353,73 +479,117 @@ class MeatBreakEvenCostsPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final finance = FinanceTheme.of(context);
+    final totalStyle = Theme.of(context).textTheme.headlineSmall?.copyWith(
+      color: finance.cycleOnSurface,
+      fontWeight: FontWeight.w900,
+      fontSize: AppSizes.financeMetricValueFont,
+    );
     return ConstrainedBox(
       constraints: const BoxConstraints(
         minHeight: AppSizes.financeMeatPanelMinHeight,
       ),
       child: DecoratedBox(
-        key: ValueKey(AppWidgetKeys.financeMeatBreakEvenCosts(data.cycleId)),
+        key: ValueKey(AppWidgetKeys.financeMeatBreakEvenCosts(data.cardId)),
         decoration: BoxDecoration(
           color: finance.cycleSurfaceElevated,
           borderRadius: BorderRadius.circular(AppRadii.medium),
         ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final totalWidth = MeatBreakEvenCostLine.measure(
+                context,
+                data.totalCostValue,
+                totalStyle,
+              );
+              final feedWidth = MeatBreakEvenCostLine.requiredWidth(
+                context,
+                data.feedLabel,
+                data.feedValue,
+              );
+              final extrasWidth = MeatBreakEvenCostLine.requiredWidth(
+                context,
+                data.extrasLabel,
+                data.extrasValue,
+              );
+              final splitWidth = constraints.maxWidth - AppSpacing.lg;
+              final stacked =
+                  totalWidth > splitWidth * 2 / 5 ||
+                  feedWidth > splitWidth * 3 / 5 ||
+                  extrasWidth > splitWidth * 3 / 5;
+              final lineWidth = stacked
+                  ? constraints.maxWidth
+                  : splitWidth * 3 / 5;
+              final total = Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      data.totalCostValue,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: totalStyle,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  Text(
+                    data.totalCostsLabel,
+                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      color: finance.cycleOnSurfaceMuted,
+                      fontSize: AppSizes.financeMetricLabelFont,
+                    ),
+                  ),
+                ],
+              );
+              final lines = Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  MeatBreakEvenCostLine(
+                    color: finance.cyclePositiveAction,
+                    label: data.feedLabel,
+                    value: data.feedValue,
+                    stacked: feedWidth > lineWidth,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  MeatBreakEvenCostLine(
+                    color: finance.cyclePrimaryAction,
+                    label: data.extrasLabel,
+                    value: data.extrasValue,
+                    stacked: extrasWidth > lineWidth,
+                  ),
+                ],
+              );
+              if (stacked) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        data.totalCostValue,
-                        style: Theme.of(context).textTheme.headlineSmall
-                            ?.copyWith(
-                              color: finance.cycleOnSurface,
-                              fontWeight: FontWeight.w900,
-                              fontSize: AppSizes.financeMetricValueFont,
-                            ),
-                      ),
+                    total,
+                    Divider(
+                      height: AppSpacing.lg,
+                      color: finance.cycleOnSurfaceMuted,
                     ),
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(
-                      data.totalCostsLabel,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: finance.cycleOnSurfaceMuted,
-                        fontSize: AppSizes.financeMetricLabelFont,
-                      ),
+                    lines,
+                  ],
+                );
+              }
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(flex: 2, child: total),
+                    VerticalDivider(
+                      width: AppSpacing.lg,
+                      color: finance.cycleOnSurfaceMuted,
                     ),
+                    Expanded(flex: 3, child: lines),
                   ],
                 ),
-                VerticalDivider(
-                  width: AppSpacing.lg,
-                  color: finance.cycleOnSurfaceMuted,
-                ),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      MeatBreakEvenCostLine(
-                        color: finance.cyclePositiveAction,
-                        label: data.feedLabel,
-                        value: data.feedValue,
-                      ),
-                      //const SizedBox(height: AppSpacing.xs),
-                      MeatBreakEvenCostLine(
-                        color: finance.cyclePrimaryAction,
-                        label: data.extrasLabel,
-                        value: data.extrasValue,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -432,32 +602,75 @@ class MeatBreakEvenCostLine extends StatelessWidget {
     required this.color,
     required this.label,
     required this.value,
+    this.stacked = false,
     super.key,
   });
 
   final Color color;
   final String label;
   final String value;
+  final bool stacked;
+
+  static double measure(BuildContext context, String text, TextStyle? style) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: DefaultTextStyle.of(context).style.merge(style),
+      ),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    return width;
+  }
+
+  static double requiredWidth(
+    BuildContext context,
+    String label,
+    String value,
+  ) {
+    final style = Theme.of(context).textTheme.bodyMedium;
+    return AppSpacing.xs * 3 +
+        measure(
+          context,
+          label,
+          style?.copyWith(fontSize: AppSizes.financeMetricLabelFont),
+        ) +
+        measure(
+          context,
+          value,
+          style?.copyWith(
+            fontWeight: FontWeight.w800,
+            fontSize: AppSizes.financeMetricValueFont,
+          ),
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
     final finance = FinanceTheme.of(context);
-    final textScale = MediaQuery.textScalerOf(context).scale(1);
     final label = Text(
       this.label,
-      style: Theme.of(
-        context,
-      ).textTheme.bodyMedium?.copyWith(color: finance.cycleOnSurfaceMuted,
-      fontSize: AppSizes.financeMetricLabelFont,),
-      
-    );
-    final value = Text(
-      this.value,
-      textAlign: TextAlign.end,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-        color: finance.cycleOnSurface,
-        fontWeight: FontWeight.w800,
-        fontSize: AppSizes.financeMetricValueFont,
+        color: finance.cycleOnSurfaceMuted,
+        fontSize: AppSizes.financeMetricLabelFont,
+      ),
+    );
+    final value = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: AlignmentDirectional.centerEnd,
+      child: Text(
+        this.value,
+        maxLines: 1,
+        softWrap: false,
+        textAlign: TextAlign.end,
+        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+          color: finance.cycleOnSurface,
+          fontWeight: FontWeight.w800,
+          fontSize: AppSizes.financeMetricValueFont,
+        ),
       ),
     );
     return Row(
@@ -473,20 +686,23 @@ class MeatBreakEvenCostLine extends StatelessWidget {
         ),
         const SizedBox(width: AppSpacing.xs),
         Expanded(
-          child: textScale > 1.5
+          child: stacked
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     label,
                     const SizedBox(height: AppSpacing.xxs),
-                    value,
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: value,
+                    ),
                   ],
                 )
               : Row(
                   children: [
-                    Expanded(child: label),
+                    label,
                     const SizedBox(width: AppSpacing.xs),
-                    Flexible(child: value),
+                    Expanded(child: value),
                   ],
                 ),
         ),
@@ -508,7 +724,7 @@ class MeatBreakEvenRevenuePanel extends StatelessWidget {
         minHeight: AppSizes.financeMeatPanelMinHeight,
       ),
       child: DecoratedBox(
-        key: ValueKey(AppWidgetKeys.financeMeatBreakEvenRevenue(data.cycleId)),
+        key: ValueKey(AppWidgetKeys.financeMeatBreakEvenRevenue(data.cardId)),
         decoration: BoxDecoration(
           color: finance.cyclePositiveAction,
           borderRadius: BorderRadius.circular(AppRadii.medium),
@@ -524,6 +740,8 @@ class MeatBreakEvenRevenuePanel extends StatelessWidget {
                   fit: BoxFit.scaleDown,
                   child: Text(
                     data.revenueValue,
+                    maxLines: 1,
+                    softWrap: false,
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       color: finance.cycleOnPositiveAction,
@@ -559,7 +777,7 @@ class MeatBreakEvenMetricBand extends StatelessWidget {
     final finance = FinanceTheme.of(context);
     return Text(
       data.metricsText,
-      key: ValueKey(AppWidgetKeys.financeMeatBreakEvenMetrics(data.cycleId)),
+      key: ValueKey(AppWidgetKeys.financeMeatBreakEvenMetrics(data.cardId)),
       textAlign: TextAlign.center,
       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
         color: finance.cycleOnSurfaceMuted,
@@ -579,7 +797,7 @@ class MeatBreakEvenFooter extends StatelessWidget {
   Widget build(BuildContext context) {
     final finance = FinanceTheme.of(context);
     return DecoratedBox(
-      key: ValueKey(AppWidgetKeys.financeMeatBreakEvenFooter(data.cycleId)),
+      key: ValueKey(AppWidgetKeys.financeMeatBreakEvenFooter(data.cardId)),
       decoration: BoxDecoration(
         color: finance.periodSurface,
         borderRadius: const BorderRadius.vertical(

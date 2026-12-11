@@ -7,6 +7,10 @@ import 'package:rancho/features/comida/comida_models.dart';
 import 'package:rancho/features/comida/comida_provider.dart';
 import 'package:rancho/features/comida/comida_repository.dart';
 import 'package:rancho/features/comida/comida_screen.dart';
+import 'package:rancho/features/animales/group_meat_providers.dart';
+import 'package:rancho/features/animales/group_meat_repository.dart';
+import 'package:rancho/features/finanzas/domain/entities/group_economics.dart';
+import 'package:rancho/l10n/app_localizations.dart';
 
 void main() {
   testWidgets('shows the two redesigned tabs, metrics, and visible actions', (
@@ -64,12 +68,22 @@ class _TestApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ProviderScope(
-    overrides: [comidaRepositoryProvider.overrideWithValue(repository)],
+    overrides: [
+      comidaRepositoryProvider.overrideWithValue(repository),
+      groupMeatRepositoryProvider.overrideWithValue(_NoNativePeriods()),
+    ],
     child: MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: ThemeData.dark(useMaterial3: true),
       home: const ComidaScreen(granjaId: 'farm-1'),
     ),
   );
+}
+
+class _NoNativePeriods extends Fake implements GroupMeatRepository {
+  @override
+  Future<List<GroupEconomicsPeriod>> periods(String farmId) async => const [];
 }
 
 class _FakeRepository implements ComidaRepository {

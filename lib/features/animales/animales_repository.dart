@@ -329,7 +329,7 @@ class AnimalesRepository {
   Future<List<CatalogoItem>> getPropositos(String granjaId) async {
     final data = await _client
         .from('cat_proposito_animal')
-        .select('id, nombre')
+        .select('id, nombre, codigo_calculo')
         .or('granja_id.is.null,granja_id.eq.$granjaId')
         .eq('activo', true)
         .order('orden');
@@ -457,7 +457,7 @@ class AnimalesRepository {
   Future<List<CatalogoItem>> getRazonesBaja(String granjaId) async {
     final data = await _client
         .from('cat_razon_baja')
-        .select('id, nombre')
+        .select('id, nombre, genera_ingreso')
         .or('granja_id.is.null,granja_id.eq.$granjaId')
         .eq('activo', true)
         .order('orden');

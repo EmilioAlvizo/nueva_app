@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rancho/core/testing/app_widget_keys.dart';
 import 'package:rancho/core/theme/app_layout.dart';
@@ -10,6 +11,116 @@ import 'package:rancho/features/finanzas/presentation/widgets/meat_break_even_ca
 import 'package:rancho/l10n/app_localizations.dart';
 
 void main() {
+  for (final width in [320.0, 360.0, 500.0, 840.0]) {
+    for (final scale in [1.0, 1.5, 2.0]) {
+      for (final amounts in [
+        (r'$1,050', r'$110', r'$1,160', r'$0', r'-$1,160'),
+        (
+          r'$12,345,678',
+          r'$1,234,567',
+          r'$13,580,245',
+          r'$23,456,789',
+          r'$9,876,544',
+        ),
+        (
+          r'$1,234,567,890',
+          r'$123,456,789',
+          r'$1,358,024,679',
+          r'$10,000,000',
+          r'-$1,348,024,679',
+        ),
+      ]) {
+        testWidgets('whole currency fits at $width / $scale / ${amounts.$1}', (
+          tester,
+        ) async {
+          tester.view.devicePixelRatio = 1;
+          tester.view.physicalSize = Size(width, 2400);
+          addTearDown(tester.view.resetDevicePixelRatio);
+          addTearDown(tester.view.resetPhysicalSize);
+          final semantics = tester.ensureSemantics();
+          try {
+            final data = MeatBreakEvenCardViewData(
+              periodId: 'physical-period',
+              title: 'Engorda · PruebaCarne09-12 con nombre de grupo muy largo',
+              subtitle: _data.subtitle,
+              breakEvenLabel: _data.breakEvenLabel,
+              resultValue: amounts.$5,
+              resultUnit: _data.resultUnit,
+              totalCostValue: amounts.$3,
+              totalCostsLabel: _data.totalCostsLabel,
+              feedLabel: _data.feedLabel,
+              feedValue: amounts.$1,
+              extrasLabel: _data.extrasLabel,
+              extrasValue: amounts.$2,
+              revenueValue: amounts.$4,
+              revenueLabel: _data.revenueLabel,
+              metricsText: _data.metricsText,
+              footerText: _data.footerText,
+              semanticsLabel: _data.semanticsLabel,
+            );
+            await _pumpCard(tester, data: data, textScale: scale);
+            final card = tester.getRect(
+              _key(AppWidgetKeys.financeMeatBreakEvenCard(data.cardId)),
+            );
+            for (final value in [
+              amounts.$1,
+              amounts.$2,
+              amounts.$3,
+              amounts.$4,
+              amounts.$5,
+            ]) {
+              final finder = find.text(value);
+              expect(finder, findsOneWidget);
+              final paragraph = tester.renderObject<RenderParagraph>(finder);
+              final boxes = paragraph.getBoxesForSelection(
+                TextSelection(baseOffset: 0, extentOffset: value.length),
+              );
+              expect(
+                boxes,
+                hasLength(1),
+                reason: '$value must not split digits',
+              );
+              expect(paragraph.didExceedMaxLines, isFalse);
+              expect(paragraph.overflow, isNot(TextOverflow.ellipsis));
+              expect(paragraph.overflow, isNot(TextOverflow.fade));
+              final painted = Rect.fromPoints(
+                paragraph.localToGlobal(boxes.single.toRect().topLeft),
+                paragraph.localToGlobal(boxes.single.toRect().bottomRight),
+              );
+              final owner = value == amounts.$5
+                  ? AppWidgetKeys.financeMeatBreakEvenRing(data.cardId)
+                  : value == amounts.$4
+                  ? AppWidgetKeys.financeMeatBreakEvenRevenue(data.cardId)
+                  : AppWidgetKeys.financeMeatBreakEvenCosts(data.cardId);
+              final bounds = tester
+                  .getRect(_key(owner))
+                  .intersect(card)
+                  .inflate(0.1);
+              expect(bounds.contains(painted.topLeft), isTrue, reason: value);
+              expect(
+                bounds.contains(painted.bottomRight),
+                isTrue,
+                reason: value,
+              );
+              expect(tester.getSemantics(finder).label, contains(value));
+              expect(paragraph.textScaler.scale(10), closeTo(10 * scale, 0.01));
+              if (value == r'$1,050') {
+                expect(
+                  painted.height / boxes.single.toRect().height,
+                  greaterThanOrEqualTo(0.9),
+                  reason: 'Reflow keeps ordinary costs readable',
+                );
+              }
+            }
+            expect(tester.takeException(), isNull);
+          } finally {
+            semantics.dispose();
+          }
+        });
+      }
+    }
+  }
+
   testWidgets('renders the featured meat hierarchy and geometry', (
     tester,
   ) async {
@@ -131,10 +242,7 @@ void main() {
     final revenue = _key(
       AppWidgetKeys.financeMeatBreakEvenRevenue(_data.cycleId),
     );
-    final divider = find.descendant(
-      of: costs,
-      matching: find.byType(VerticalDivider),
-    );
+    final divider = find.descendant(of: costs, matching: find.byType(Divider));
 
     expect(
       tester.getRect(ring).center.dx,
@@ -143,12 +251,12 @@ void main() {
     expect(tester.getRect(costs).bottom, lessThan(tester.getRect(revenue).top));
     expect(divider, findsOneWidget);
     expect(
-      tester.getRect(find.text(r'$325')).right,
-      lessThan(tester.getRect(divider).center.dx),
+      tester.getRect(find.text(r'$325')).bottom,
+      lessThan(tester.getRect(divider).center.dy),
     );
     expect(
-      tester.getRect(divider).center.dx,
-      lessThan(tester.getRect(find.text('Alimento')).left),
+      tester.getRect(divider).center.dy,
+      lessThan(tester.getRect(find.text('Alimento')).top),
     );
     expect(tester.takeException(), isNull);
   });

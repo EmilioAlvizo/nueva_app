@@ -26,6 +26,8 @@ import '/features/settings/presentation/providers/theme_provider.dart';
 import '../../../../shared/widgets/confirmation_dialog.dart';
 import 'editar_baja_sheet.dart';
 import 'registrar_baja_sheet.dart';
+import 'animal_mutation_error.dart';
+import '../../core/extensions/localization_extension.dart';
 import '../../shared/widgets/metric_card.dart';
 
 Future<void> _showAltaEditor({
@@ -114,7 +116,7 @@ Future<void> _showAltaDeleteConfirmation({
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('No se pudo eliminar el alta: $error')),
+      SnackBar(content: Text(animalMutationError(error, context.l10n))),
     );
   }
 }
@@ -789,9 +791,9 @@ class _EjemplaresTabState extends ConsumerState<_EjemplaresTab> {
           ref.invalidate(conteosGruposProvider(widget.granjaId));
         } catch (e) {
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text('No se pudo eliminar: $e')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(animalMutationError(e, context.l10n))),
+            );
           }
         }
       },
@@ -1815,9 +1817,9 @@ class _BajasTabState extends ConsumerState<_BajasTab> {
           }
         } catch (e) {
           if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text('Error al eliminar: $e')));
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(animalMutationError(e, context.l10n))),
+            );
           }
         }
       },

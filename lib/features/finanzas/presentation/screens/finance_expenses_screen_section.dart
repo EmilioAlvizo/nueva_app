@@ -8,6 +8,9 @@ import '../../domain/entities/finance_expense.dart';
 import '../providers/finances_providers.dart';
 import '../widgets/finance_expenses_section.dart';
 import '../widgets/finance_states.dart';
+import '../../../animales/animales_provider.dart';
+import '../../../animales/group_meat_providers.dart';
+import '../../domain/entities/group_economics.dart';
 
 class FinanceExpensesScreenSection extends ConsumerWidget {
   const FinanceExpensesScreenSection({required this.farmId, super.key});
@@ -63,33 +66,78 @@ class FinanceExpensesScreenSection extends ConsumerWidget {
     FinanceExpensesSnapshot snapshot, {
     FinanceExpense? expense,
   }) async {
-    final draft = await showModalBottomSheet<FinanceExpenseDraft>(
+    var targets = snapshot.targets;
+    if (targets.any(
+      (target) => target.kind == FinanceExpenseTargetKind.groupPeriod,
+    )) {
+      try {
+        final periods = await ref
+            .read(groupMeatRepositoryProvider)
+            .periods(farmId);
+        if (!context.mounted) return;
+        final purposes = await ref.read(propositosProvider(farmId).future);
+        if (!context.mounted) return;
+        final labels = {
+          for (final purpose in purposes) purpose.id: purpose.nombre,
+        };
+        targets = [
+          for (final target in targets)
+            if (target.kind != FinanceExpenseTargetKind.groupPeriod)
+              target
+            else
+              (() {
+                final period = periods.singleWhere(
+                  (period) =>
+                      period.periodId == target.id &&
+                      period.farmId == farmId &&
+                      period.source == GroupMetricsSource.live,
+                );
+                final purpose = labels[period.purposeId];
+                if (purpose == null) {
+                  throw const FormatException(
+                    'Actual expense purpose is missing',
+                  );
+                }
+                return FinanceExpenseTarget(
+                  kind: target.kind,
+                  id: target.id,
+                  farmId: farmId,
+                  label:
+                      '${period.groupName} · ${context.l10n.groupFoodPeriodLabel(purpose, period.startsOn.toIso8601String().substring(0, 10))}',
+                  startsOn: target.startsOn,
+                  endsOnExclusive: target.endsOnExclusive,
+                );
+              })(),
+        ];
+      } catch (_) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.financeExpenseMutationError)),
+        );
+        return;
+      }
+    }
+    if (!context.mounted) return;
+    await showModalBottomSheet<FinanceExpenseDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (context) => FinanceExpenseForm(
-        targets: snapshot.targets,
+        targets: targets,
         expense: expense,
         today: DateTimeFormatting.nowLocal(),
+        onSave: (draft) async {
+          final notifier = ref.read(
+            financeExpenseMutationProvider(farmId).notifier,
+          );
+          if (expense == null) {
+            await notifier.create(draft);
+          } else {
+            await notifier.updateExpense(expense, draft);
+          }
+        },
       ),
     );
-    if (draft == null || !context.mounted) return;
-
-    try {
-      final notifier = ref.read(
-        financeExpenseMutationProvider(farmId).notifier,
-      );
-      if (expense == null) {
-        await notifier.create(draft);
-      } else {
-        await notifier.updateExpense(expense, draft);
-      }
-    } on Object {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.l10n.financeExpenseMutationError)),
-      );
-    }
   }
 
   Future<void> _confirmDelete(

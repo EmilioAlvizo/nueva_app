@@ -1,6 +1,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import '../../../../core/supabase/native_mutation_failure.dart';
+import '../../../comida/comida_models.dart' show newFoodUuid;
 
 import '../../../../core/extensions/localization_extension.dart';
 import '../../../../core/extensions/primitive_formatting_extensions.dart';
@@ -391,6 +394,7 @@ class FinanceExpenseCard extends StatelessWidget {
         ? l10n.financeCycleUncategorizedExpense
         : expense.category;
     final targetType = switch (expense.targetKind) {
+      FinanceExpenseTargetKind.groupPeriod => l10n.financeExpenseGroupTarget,
       FinanceExpenseTargetKind.cycle => l10n.financeExpenseCycleTarget,
       FinanceExpenseTargetKind.legacyMixture => l10n.financeExpenseLegacyTarget,
     };
@@ -568,12 +572,14 @@ class FinanceExpenseForm extends StatefulWidget {
     required this.targets,
     required this.today,
     this.expense,
+    this.onSave,
     super.key,
   });
 
   final List<FinanceExpenseTarget> targets;
   final DateTime today;
   final FinanceExpense? expense;
+  final Future<void> Function(FinanceExpenseDraft)? onSave;
 
   @override
   State<FinanceExpenseForm> createState() => _FinanceExpenseFormState();
@@ -586,6 +592,8 @@ class _FinanceExpenseFormState extends State<FinanceExpenseForm> {
   late final TextEditingController _noteController;
   late FinanceExpenseTarget _target;
   late DateTime _date;
+  FinanceExpenseDraft? _pendingDraft;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -614,26 +622,30 @@ class _FinanceExpenseFormState extends State<FinanceExpenseForm> {
 
   @override
   Widget build(BuildContext context) {
-    return FinanceExpenseFormViewport(
-      formKey: _formKey,
-      child: FinanceExpenseFormFields(
-        editing: widget.expense != null,
-        targets: widget.targets,
-        target: _target,
-        date: _date,
-        amountController: _amountController,
-        categoryController: _categoryController,
-        noteController: _noteController,
-        onTargetChanged: widget.expense != null
-            ? null
-            : (target) {
-                setState(() {
-                  _target = target;
-                  _date = _clampDate(_date, target);
-                });
-              },
-        onDatePressed: _pickDate,
-        onSubmit: _submit,
+    return PopScope(
+      canPop: _pendingDraft == null,
+      child: FinanceExpenseFormViewport(
+        formKey: _formKey,
+        child: FinanceExpenseFormFields(
+          editing: widget.expense != null,
+          targets: widget.targets,
+          target: _target,
+          date: _date,
+          amountController: _amountController,
+          categoryController: _categoryController,
+          noteController: _noteController,
+          locked: _pendingDraft != null,
+          onTargetChanged: widget.expense != null
+              ? null
+              : (target) {
+                  setState(() {
+                    _target = target;
+                    _date = _clampDate(_date, target);
+                  });
+                },
+          onDatePressed: _pickDate,
+          onSubmit: _busy ? null : _submit,
+        ),
       ),
     );
   }
@@ -667,22 +679,57 @@ class _FinanceExpenseFormState extends State<FinanceExpenseForm> {
     return value;
   }
 
-  void _submit() {
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+  Future<void> _submit() async {
+    final context = this.context;
+    if (_busy) return;
+    if (_pendingDraft == null &&
+        !(_formKey.currentState?.validate() ?? false)) {
+      return;
+    }
     final note = _noteController.text.trim();
-    Navigator.pop(
-      context,
-      FinanceExpenseDraft(
-        targetKind: _target.kind,
-        targetId: _target.id,
-        occurredOn: _date,
-        amount: double.parse(
-          _amountController.text.trim().replaceAll(',', '.'),
-        ),
-        category: _categoryController.text.trim(),
-        note: note.isEmpty ? null : note,
-      ),
-    );
+    final draft =
+        _pendingDraft ??
+        FinanceExpenseDraft(
+          targetKind: _target.kind,
+          targetId: _target.id,
+          occurredOn: _date,
+          amount: double.parse(
+            _amountController.text.trim().replaceAll(',', '.'),
+          ),
+          category: _categoryController.text.trim(),
+          note: note.isEmpty ? null : note,
+          farmId: _target.farmId,
+          operationId: _target.kind == FinanceExpenseTargetKind.groupPeriod
+              ? newFoodUuid()
+              : null,
+        );
+    final save = widget.onSave;
+    if (save == null) {
+      Navigator.pop(context, draft);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _pendingDraft = draft;
+    });
+    try {
+      await save(draft);
+      if (!context.mounted) return;
+      Navigator.pop(context, draft);
+    } catch (error) {
+      if (!context.mounted) return;
+      if (isConfirmedNativeRejection(error)) {
+        setState(() => _pendingDraft = null);
+        if (error is PostgrestException && error.code == '40001') {
+          Navigator.pop(context);
+        }
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.financeExpenseMutationError)),
+      );
+    } finally {
+      if (context.mounted) setState(() => _busy = false);
+    }
   }
 }
 
@@ -728,6 +775,7 @@ class FinanceExpenseFormFields extends StatelessWidget {
     required this.onTargetChanged,
     required this.onDatePressed,
     required this.onSubmit,
+    this.locked = false,
     super.key,
   });
 
@@ -740,27 +788,45 @@ class FinanceExpenseFormFields extends StatelessWidget {
   final TextEditingController noteController;
   final ValueChanged<FinanceExpenseTarget>? onTargetChanged;
   final VoidCallback onDatePressed;
-  final VoidCallback onSubmit;
+  final VoidCallback? onSubmit;
+  final bool locked;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       FinanceExpenseFormHeader(editing: editing),
-      const SizedBox(height: AppSpacing.lg),
-      FinanceExpenseTargetField(
-        targets: targets,
-        target: target,
-        onChanged: onTargetChanged,
+      IgnorePointer(
+        ignoring: locked,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: AppSpacing.lg),
+            FinanceExpenseTargetField(
+              targets: targets,
+              target: target,
+              onChanged: onTargetChanged,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FinanceExpenseDateField(date: date, onPressed: onDatePressed),
+            const SizedBox(height: AppSpacing.md),
+            FinanceExpenseAmountField(
+              controller: amountController,
+              readOnly: locked,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FinanceExpenseCategoryField(
+              controller: categoryController,
+              readOnly: locked,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FinanceExpenseNoteField(
+              controller: noteController,
+              readOnly: locked,
+            ),
+          ],
+        ),
       ),
-      const SizedBox(height: AppSpacing.md),
-      FinanceExpenseDateField(date: date, onPressed: onDatePressed),
-      const SizedBox(height: AppSpacing.md),
-      FinanceExpenseAmountField(controller: amountController),
-      const SizedBox(height: AppSpacing.md),
-      FinanceExpenseCategoryField(controller: categoryController),
-      const SizedBox(height: AppSpacing.md),
-      FinanceExpenseNoteField(controller: noteController),
       const SizedBox(height: AppSpacing.lg),
       FinanceExpenseSubmitButton(onPressed: onSubmit),
     ],
@@ -801,12 +867,15 @@ class FinanceExpenseTargetField extends StatelessWidget {
     return DropdownButtonFormField<FinanceExpenseTarget>(
       key: const ValueKey(AppWidgetKeys.financeExpenseTarget),
       initialValue: target,
+      isExpanded: true,
       decoration: InputDecoration(labelText: l10n.financeExpenseTargetLabel),
       items: [
         for (final target in targets)
           DropdownMenuItem(
             value: target,
             child: Text(switch (target.kind) {
+              FinanceExpenseTargetKind.groupPeriod =>
+                '${l10n.financeExpenseGroupTarget} · ${target.label}',
               FinanceExpenseTargetKind.cycle =>
                 '${l10n.financeExpenseCycleTarget} · ${target.label}',
               FinanceExpenseTargetKind.legacyMixture =>
@@ -848,15 +917,21 @@ class FinanceExpenseDateField extends StatelessWidget {
 }
 
 class FinanceExpenseAmountField extends StatelessWidget {
-  const FinanceExpenseAmountField({required this.controller, super.key});
+  const FinanceExpenseAmountField({
+    required this.controller,
+    this.readOnly = false,
+    super.key,
+  });
 
   final TextEditingController controller;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return TextFormField(
       key: const ValueKey(AppWidgetKeys.financeExpenseAmount),
+      readOnly: readOnly,
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(labelText: l10n.financeExpenseAmountLabel),
@@ -873,15 +948,21 @@ class FinanceExpenseAmountField extends StatelessWidget {
 }
 
 class FinanceExpenseCategoryField extends StatelessWidget {
-  const FinanceExpenseCategoryField({required this.controller, super.key});
+  const FinanceExpenseCategoryField({
+    required this.controller,
+    this.readOnly = false,
+    super.key,
+  });
 
   final TextEditingController controller;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     return TextFormField(
       key: const ValueKey(AppWidgetKeys.financeExpenseCategory),
+      readOnly: readOnly,
       controller: controller,
       textCapitalization: TextCapitalization.sentences,
       decoration: InputDecoration(labelText: l10n.financeExpenseCategoryLabel),
@@ -893,13 +974,19 @@ class FinanceExpenseCategoryField extends StatelessWidget {
 }
 
 class FinanceExpenseNoteField extends StatelessWidget {
-  const FinanceExpenseNoteField({required this.controller, super.key});
+  const FinanceExpenseNoteField({
+    required this.controller,
+    this.readOnly = false,
+    super.key,
+  });
 
   final TextEditingController controller;
+  final bool readOnly;
 
   @override
   Widget build(BuildContext context) => TextFormField(
     key: const ValueKey(AppWidgetKeys.financeExpenseNote),
+    readOnly: readOnly,
     controller: controller,
     textCapitalization: TextCapitalization.sentences,
     maxLines: 3,
@@ -912,7 +999,7 @@ class FinanceExpenseNoteField extends StatelessWidget {
 class FinanceExpenseSubmitButton extends StatelessWidget {
   const FinanceExpenseSubmitButton({required this.onPressed, super.key});
 
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) => FilledButton(

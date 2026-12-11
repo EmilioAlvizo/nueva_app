@@ -94,6 +94,390 @@ abstract class AppLocalizations {
   /// A list of this localizations delegate's supported locales.
   static const List<Locale> supportedLocales = <Locale>[Locale('es')];
 
+  /// No description provided for @groupMeatSaleCurrentAction.
+  ///
+  /// In es, this message translates to:
+  /// **'Vender inventario actual'**
+  String get groupMeatSaleCurrentAction;
+
+  /// No description provided for @groupMeatSaleKg.
+  ///
+  /// In es, this message translates to:
+  /// **'Peso real de venta (kg)'**
+  String get groupMeatSaleKg;
+
+  /// No description provided for @groupMeatSaleInvalid.
+  ///
+  /// In es, this message translates to:
+  /// **'Indica el peso real positivo y el importe de la venta.'**
+  String get groupMeatSaleInvalid;
+
+  /// No description provided for @groupMeatSaleScope.
+  ///
+  /// In es, this message translates to:
+  /// **'Selecciona animales de un solo grupo físico y propósito para esta venta. No se dividirá el importe entre periodos.'**
+  String get groupMeatSaleScope;
+
+  /// No description provided for @groupMeatSalePhysical.
+  ///
+  /// In es, this message translates to:
+  /// **'Venta del inventario físico actual. El historial y los ingresos de ciclos anteriores se conservan por separado.'**
+  String get groupMeatSalePhysical;
+
+  /// No description provided for @animalMutationAccessDenied.
+  ///
+  /// In es, this message translates to:
+  /// **'No tienes acceso para realizar esta operación. Comprueba tu sesión y tus permisos.'**
+  String get animalMutationAccessDenied;
+
+  /// No description provided for @animalMutationClosed.
+  ///
+  /// In es, this message translates to:
+  /// **'El periodo está cerrado y sus registros son de solo lectura. No se realizaron cambios.'**
+  String get animalMutationClosed;
+
+  /// No description provided for @animalMutationInvalid.
+  ///
+  /// In es, this message translates to:
+  /// **'La operación fue rechazada. Revisa la fecha, el importe, los datos seleccionados y si el registro cambió antes de reintentar.'**
+  String get animalMutationInvalid;
+
+  /// No description provided for @animalMutationCapturedRefusal.
+  ///
+  /// In es, this message translates to:
+  /// **'La operación fue rechazada para proteger los datos. Esta acción no está disponible para animales capturados o sus registros asociados cuando requiere una operación económica compatible. No se usó una ruta alternativa.'**
+  String get animalMutationCapturedRefusal;
+
+  /// No description provided for @groupFoodDestination.
+  ///
+  /// In es, this message translates to:
+  /// **'Destino económico del alimento'**
+  String get groupFoodDestination;
+
+  /// No description provided for @groupFoodLegacyDestination.
+  ///
+  /// In es, this message translates to:
+  /// **'Sin captura de Carne (postura, ornamental o registro anterior)'**
+  String get groupFoodLegacyDestination;
+
+  /// Explicit native food period choice, with actual catalog purpose
+  ///
+  /// In es, this message translates to:
+  /// **'{purpose} · desde {start}'**
+  String groupFoodPeriodLabel(String purpose, String start);
+
+  /// No description provided for @groupFoodReadOnly.
+  ///
+  /// In es, this message translates to:
+  /// **'El alimento pertenece a un periodo cerrado o no tienes permiso para modificarlo. Se conserva como historial de solo lectura.'**
+  String get groupFoodReadOnly;
+
+  /// No description provided for @groupFoodCaptured.
+  ///
+  /// In es, this message translates to:
+  /// **'Alimento capturado en el periodo de Carne. El grupo y el periodo no se pueden cambiar.'**
+  String get groupFoodCaptured;
+
+  /// No description provided for @financeExpenseGroupTarget.
+  ///
+  /// In es, this message translates to:
+  /// **'Periodo de Carne del grupo'**
+  String get financeExpenseGroupTarget;
+
+  /// No description provided for @financeExpensePendingRetry.
+  ///
+  /// In es, this message translates to:
+  /// **'Hay una operación pendiente de confirmar. Reintenta el mismo envío antes de iniciar otro.'**
+  String get financeExpensePendingRetry;
+
+  /// No description provided for @financeExpenseRetryPending.
+  ///
+  /// In es, this message translates to:
+  /// **'Reintentar envío'**
+  String get financeExpenseRetryPending;
+
+  /// Native meat period actual counts and recorded sale kilograms
+  ///
+  /// In es, this message translates to:
+  /// **'{summary} • {active} activos • {saleKg} kg de venta'**
+  String groupMeatMetrics(String summary, String active, String saleKg);
+
+  /// No description provided for @groupMeatBaselineAction.
+  ///
+  /// In es, this message translates to:
+  /// **'Activar base prospectiva de Carne'**
+  String get groupMeatBaselineAction;
+
+  /// No description provided for @groupMeatBaselineExplanation.
+  ///
+  /// In es, this message translates to:
+  /// **'Esta activación incluye todos los animales activos del propósito de Carne elegido. Conserva sus costos conocidos y requiere indicar los desconocidos. El periodo empieza en el instante del servidor; no importa alimento, gastos ni ventas de ciclos anteriores.'**
+  String get groupMeatBaselineExplanation;
+
+  /// No description provided for @groupMeatPurpose.
+  ///
+  /// In es, this message translates to:
+  /// **'Propósito de Carne'**
+  String get groupMeatPurpose;
+
+  /// No description provided for @groupMeatChoosePurpose.
+  ///
+  /// In es, this message translates to:
+  /// **'Selecciona explícitamente el propósito de Carne.'**
+  String get groupMeatChoosePurpose;
+
+  /// No description provided for @groupMeatBaselineEmpty.
+  ///
+  /// In es, this message translates to:
+  /// **'No hay animales activos para el propósito seleccionado.'**
+  String get groupMeatBaselineEmpty;
+
+  /// No description provided for @groupMeatBaselineConfirm.
+  ///
+  /// In es, this message translates to:
+  /// **'Confirmar activación prospectiva'**
+  String get groupMeatBaselineConfirm;
+
+  /// Ordinal label when an animal has no bracelet, never a technical UUID
+  ///
+  /// In es, this message translates to:
+  /// **'Animal {number}'**
+  String groupMeatBaselineAnimal(int number);
+
+  /// No description provided for @groupMeatKnownCost.
+  ///
+  /// In es, this message translates to:
+  /// **'Costo conocido (solo lectura)'**
+  String get groupMeatKnownCost;
+
+  /// No description provided for @groupMeatMissingCost.
+  ///
+  /// In es, this message translates to:
+  /// **'Costo desconocido: indica un valor explícito'**
+  String get groupMeatMissingCost;
+
+  /// Exact individual acquisition costs; total-only mode remains available
+  ///
+  /// In es, this message translates to:
+  /// **'Costos individuales (opcional, uno por línea, en el orden de los animales)'**
+  String get groupMeatIndividualCosts;
+
+  /// No description provided for @groupMeatAdmissionScope.
+  ///
+  /// In es, this message translates to:
+  /// **'El alta y el periodo de Carne se registran juntos. El periodo comienza hoy según la fecha UTC del servidor, no en la fecha de adquisición.'**
+  String get groupMeatAdmissionScope;
+
+  /// No description provided for @groupMeatPendingRetry.
+  ///
+  /// In es, this message translates to:
+  /// **'Hay un envío pendiente de confirmar. Reintenta el mismo envío; sus datos e identificadores se conservan sin cambios.'**
+  String get groupMeatPendingRetry;
+
+  /// No description provided for @groupMeatMutationError.
+  ///
+  /// In es, this message translates to:
+  /// **'No se pudo confirmar la operación. Comprueba tu acceso y la conexión y reintenta el mismo envío. No se usó el registro anterior como alternativa.'**
+  String get groupMeatMutationError;
+
+  /// No description provided for @groupMeatCostError.
+  ///
+  /// In es, this message translates to:
+  /// **'Indica un costo total en centavos o todos los costos individuales. Un costo desconocido no equivale a cero; si indicas ambos, deben sumar exactamente lo mismo.'**
+  String get groupMeatCostError;
+
+  /// No description provided for @groupMeatBaselineRequired.
+  ///
+  /// In es, this message translates to:
+  /// **'Este grupo ya contiene animales de Carne sin periodo. Activa primero una base prospectiva explícita desde el grupo; no se importarán los hechos de ciclos anteriores.'**
+  String get groupMeatBaselineRequired;
+
+  /// Physical inventory shown directly in main Balance
+  ///
+  /// In es, this message translates to:
+  /// **'Grupos de la granja'**
+  String get financePhysicalGroupsHeading;
+
+  /// Inventory does not infer purpose or create financial facts
+  ///
+  /// In es, this message translates to:
+  /// **'Cada grupo muestra sus periodos de Carne cargados. Crear un grupo no inicia un periodo económico.'**
+  String get financePhysicalGroupsScope;
+
+  /// Never assert period absence before exhausting the server cursor
+  ///
+  /// In es, this message translates to:
+  /// **'Sin cobertura completa: puede haber periodos de Carne en páginas pendientes.'**
+  String get financePhysicalCoveragePending;
+
+  /// Only after the complete meat read contains no matching period
+  ///
+  /// In es, this message translates to:
+  /// **'No hay periodos de Carne registrados.'**
+  String get financePhysicalNoMeatPeriods;
+
+  /// Complete read has matching closed periods but no live period
+  ///
+  /// In es, this message translates to:
+  /// **'No hay periodo de Carne activo.'**
+  String get financePhysicalNoActiveMeat;
+
+  /// Inventory failure is not an empty inventory or a ledger failure
+  ///
+  /// In es, this message translates to:
+  /// **'No pudimos cargar el inventario de grupos. Los resultados anteriores se muestran por separado.'**
+  String get financePhysicalInventoryError;
+
+  /// Reload the existing farm-scoped physical inventory provider
+  ///
+  /// In es, this message translates to:
+  /// **'Reintentar inventario'**
+  String get financePhysicalInventoryRetry;
+
+  /// Empty inventory result, not proof of absence of historical periods
+  ///
+  /// In es, this message translates to:
+  /// **'No hay grupos en el inventario consultado.'**
+  String get financePhysicalInventoryEmpty;
+
+  /// Physical identifier distinguishes groups with identical names
+  ///
+  /// In es, this message translates to:
+  /// **'Grupo: {id}'**
+  String financePhysicalGroupIdentity(String id);
+
+  /// Retain real read periods rather than silently dropping unmatched group IDs
+  ///
+  /// In es, this message translates to:
+  /// **'Periodos de Carne sin grupo coincidente en el inventario consultado'**
+  String get financePhysicalUnmatchedPeriods;
+
+  /// Build feature flag is disabled; inventory still remains visible
+  ///
+  /// In es, this message translates to:
+  /// **'La consulta económica de Carne no está habilitada.'**
+  String get financePhysicalEconomicsDisabled;
+
+  /// Separate unchanged cycle-based metrics from physical Group periods
+  ///
+  /// In es, this message translates to:
+  /// **'Resultados anteriores de Carne por ciclo'**
+  String get financeLegacyMeatHeading;
+
+  /// Separate unchanged egg/mixture ledger from physical Group periods
+  ///
+  /// In es, this message translates to:
+  /// **'Equilibrio de postura por mezcla'**
+  String get financeLegacyEggHeading;
+
+  /// Independent read-only meat Group economics entry and screen title
+  ///
+  /// In es, this message translates to:
+  /// **'Grupos — Carne'**
+  String get financeGroupsTitle;
+
+  /// Empty state for the farm-scoped meat occupancy periods
+  ///
+  /// In es, this message translates to:
+  /// **'Aún no hay periodos de grupos de carne.'**
+  String get financeGroupsEmpty;
+
+  /// Safe error for unavailable, incompatible or forbidden Group economics reads
+  ///
+  /// In es, this message translates to:
+  /// **'No pudimos consultar los grupos. Comprueba tu acceso, la disponibilidad del servicio y la conexión.'**
+  String get financeGroupsError;
+
+  /// Append failure that retains the already loaded periods
+  ///
+  /// In es, this message translates to:
+  /// **'No pudimos cargar más periodos. Los resultados anteriores se conservan.'**
+  String get financeGroupsAppendError;
+
+  /// Action to request the next server cursor page
+  ///
+  /// In es, this message translates to:
+  /// **'Cargar más periodos'**
+  String get financeGroupsLoadMore;
+
+  /// Provenance of live actual metrics, not a projection or frozen snapshot
+  ///
+  /// In es, this message translates to:
+  /// **'Datos actuales · periodo abierto'**
+  String get financeGroupsLive;
+
+  /// Provenance of the persisted closed-period snapshot
+  ///
+  /// In es, this message translates to:
+  /// **'Instantánea guardada · periodo cerrado'**
+  String get financeGroupsSnapshot;
+
+  /// Scope and read-only explanation for Group economics
+  ///
+  /// In es, this message translates to:
+  /// **'Resultados reales por periodo de ocupación. Solo consulta; sin proyecciones ni agregación con ciclos.'**
+  String get financeGroupsReadOnly;
+
+  /// Refresh action that starts a new server pagination read
+  ///
+  /// In es, this message translates to:
+  /// **'Actualizar periodos'**
+  String get financeGroupsRefresh;
+
+  /// Accessible loading indicator label
+  ///
+  /// In es, this message translates to:
+  /// **'Cargando periodos de grupos'**
+  String get financeGroupsLoading;
+
+  /// Occupancy window, using the actual closure date when available
+  ///
+  /// In es, this message translates to:
+  /// **'Periodo: {start} → {end}'**
+  String financeGroupsPeriod(String start, String end);
+
+  /// Public snapshot identifier returned by the read API
+  ///
+  /// In es, this message translates to:
+  /// **'Instantánea: {id}'**
+  String financeGroupsSnapshotReference(String id);
+
+  /// Server occupancy event position used for pagination, not a timestamp
+  ///
+  /// In es, this message translates to:
+  /// **'Posición de lectura: {position}'**
+  String financeGroupsReadPosition(int position);
+
+  /// Actual version returned by the Group metrics API
+  ///
+  /// In es, this message translates to:
+  /// **'Contrato de métricas: {version}'**
+  String financeGroupsMetricsVersion(String version);
+
+  /// Labels for the typed Group metrics; no cycle aggregation
+  ///
+  /// In es, this message translates to:
+  /// **'{metric, select, animalCount{Animales del periodo} activeAnimalCount{Animales activos} exitedAnimalCount{Animales que salieron} soldAnimalCount{Animales vendidos} feedSourceCount{Fuentes de alimento} feedKgTotal{Alimento consumido (kg)} feedCost{Costo de alimentación} acquisitionCost{Costo de adquisición} directExpenseTotal{Gastos directos} saleCount{Ventas} saleableKg{Peso de venta (kg)} animalSaleRevenue{Ingresos reales por ventas} totalCost{Costo total real} profit{Resultado real} realizedPricePerKg{Precio realizado por kg} breakEvenKg{Equilibrio (kg)} balancePerAnimal{Resultado por animal} other{Métrica no disponible}}'**
+  String financeGroupsMetric(String metric);
+
+  /// Open occupancy period has no closure date; do not invent an end date
+  ///
+  /// In es, this message translates to:
+  /// **'En curso'**
+  String get financeGroupsOpenUntil;
+
+  /// Undefined metric, distinct from a measured zero
+  ///
+  /// In es, this message translates to:
+  /// **'No disponible'**
+  String get financeGroupsUnavailable;
+
+  /// Retry initial or subsequent read without any writes
+  ///
+  /// In es, this message translates to:
+  /// **'Reintentar consulta'**
+  String get financeGroupsRetry;
+
   /// Título de la sección de finanzas
   ///
   /// In es, this message translates to:

@@ -4,11 +4,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/extensions/primitive_formatting_extensions.dart';
+import '../../../../core/extensions/localization_extension.dart';
+import '../../../animales/animales_provider.dart';
+import '../../../animales/group_meat_providers.dart';
+import '../../../animales/group_meat_sale.dart';
+import '../../../animales/animal_mutation_error.dart';
+import '../../../animales/registrar_baja_sheet.dart';
+import '../../../finanzas/domain/entities/group_economics.dart';
+import '../../../model/animal/animal.dart';
+import '../../../../core/testing/app_widget_keys.dart';
 import '../../domain/economics_v2_models.dart';
 import '../providers/cycle_providers.dart';
 import '../widgets/finance_cycle_animals_views.dart';
 
-class FinanceCycleAnimalsSection extends ConsumerWidget {
+class FinanceCycleAnimalsSection extends ConsumerStatefulWidget {
   const FinanceCycleAnimalsSection({
     required this.farmId,
     required this.cycleId,
@@ -29,7 +38,33 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
   final DateTime Function()? now;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<FinanceCycleAnimalsSection> createState() =>
+      _FinanceCycleAnimalsSectionState();
+}
+
+class _FinanceCycleAnimalsSectionState
+    extends ConsumerState<FinanceCycleAnimalsSection> {
+  List<Animal>? _physicalInventory;
+  bool _openingSale = false;
+  String get farmId => widget.farmId;
+  String get cycleId => widget.cycleId;
+  EconomicsV2CycleDetail get detail => widget.detail;
+  EconomicsV2CycleMembers get members => widget.members;
+  bool get canAssign => widget.canAssign;
+  bool get isPending => widget.isPending;
+  DateTime Function()? get now => widget.now;
+
+  @override
+  void didUpdateWidget(covariant FinanceCycleAnimalsSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.farmId != farmId || oldWidget.cycleId != cycleId) {
+      _physicalInventory = null;
+      _openingSale = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final workflow = ref.watch(financeCyclesWorkflowProvider(farmId));
     final notifier = ref.read(financeCyclesWorkflowProvider(farmId).notifier);
     final todayValue = now?.call() ?? DateTime.now();
@@ -43,7 +78,16 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
     };
     final activeMembers = [
       for (final member in members.members)
-        if (member.isActive) member,
+        if (member.isActive &&
+            (_physicalInventory == null ||
+                _physicalInventory!.any(
+                  (a) =>
+                      a.id == member.animalId &&
+                      a.granjaId == farmId &&
+                      a.activo &&
+                      a.bajaId == null,
+                )))
+          member,
     ];
     final selectableIds =
         workflow.animalsStep == FinanceCycleAnimalsStep.saleSelection
@@ -75,7 +119,7 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
       }
     });
 
-    return switch ((workflow.animalsStep, workflow.joinedOn)) {
+    final body = switch ((workflow.animalsStep, workflow.joinedOn)) {
       (FinanceCycleAnimalsStep.members, _) => FinanceCycleAnimalsMembersView(
         members: members.members,
         activeCount: activeCount,
@@ -86,8 +130,9 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
         canSell:
             canAssign &&
             detail.purpose == EconomicsV2Purpose.carne &&
-            activeMembers.isNotEmpty,
-        onSell: notifier.startSaleSelection,
+            activeMembers.isNotEmpty &&
+            !_openingSale,
+        onSell: () => unawaited(_startSale(context, ref)),
       ),
       (FinanceCycleAnimalsStep.selection, _) => FinanceCycleAnimalSelectionView(
         candidates: [
@@ -148,8 +193,9 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
           canSell:
               canAssign &&
               detail.purpose == EconomicsV2Purpose.carne &&
-              activeMembers.isNotEmpty,
-          onSell: notifier.startSaleSelection,
+              activeMembers.isNotEmpty &&
+              !_openingSale,
+          onSell: () => unawaited(_startSale(context, ref)),
         ),
       (FinanceCycleAnimalsStep.saleSelection, _) =>
         FinanceCycleMeatSaleSelectionView(
@@ -171,6 +217,23 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
           ),
         ),
     };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        body,
+        if (canAssign && detail.purpose == EconomicsV2Purpose.carne) ...[
+          Text(context.l10n.groupMeatSalePhysical),
+          FilledButton.icon(
+            key: const ValueKey(AppWidgetKeys.cyclePhysicalSale),
+            onPressed: _openingSale
+                ? null
+                : () => unawaited(_openPhysicalSale(context, ref)),
+            icon: const Icon(Icons.sell_outlined),
+            label: Text(context.l10n.groupMeatSaleCurrentAction),
+          ),
+        ],
+      ],
+    );
   }
 
   bool _matchesCandidate(
@@ -193,6 +256,89 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
 
   bool _isGrouped(EconomicsV2AnimalCandidate candidate) =>
       candidate.groupName?.trim().isNotEmpty ?? false;
+
+  Future<void> _startSale(BuildContext context, WidgetRef ref) async {
+    if (_openingSale) return;
+    final actionFarm = farmId;
+    final actionCycle = cycleId;
+    setState(() => _openingSale = true);
+    try {
+      final inventory = await ref
+          .read(animalesRepositoryProvider)
+          .getAnimales(farmId);
+      if (!context.mounted || farmId != actionFarm || cycleId != actionCycle) {
+        return;
+      }
+      setState(() => _physicalInventory = inventory);
+      ref
+          .read(financeCyclesWorkflowProvider(farmId).notifier)
+          .startSaleSelection();
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(animalMutationError(error, context.l10n))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingSale = false);
+    }
+  }
+
+  Future<void> _openPhysicalSale(BuildContext context, WidgetRef ref) async {
+    if (_openingSale) return;
+    final actionFarm = farmId;
+    final actionCycle = cycleId;
+    setState(() => _openingSale = true);
+    try {
+      final periods = await ref
+          .read(groupMeatRepositoryProvider)
+          .periods(farmId);
+      if (!context.mounted || farmId != actionFarm || cycleId != actionCycle) {
+        return;
+      }
+      if (periods.any((p) => p.farmId != farmId)) {
+        throw ArgumentError('Foreign sale scope');
+      }
+      if (periods.any(
+        (p) => p.source == GroupMetricsSource.live && p.closedOn == null,
+      )) {
+        await _physicalSale(context, periods);
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.financePhysicalNoActiveMeat)),
+      );
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(animalMutationError(error, context.l10n))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _openingSale = false);
+    }
+  }
+
+  Future<void> _physicalSale(
+    BuildContext context,
+    List<GroupEconomicsPeriod> periods, {
+    List<String> animalIds = const [],
+    String? typeId,
+  }) => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    routeSettings: const RouteSettings(name: 'cycle-physical-meat-sale'),
+    builder: (_) => RegistrarBajaSheet(
+      granjaId: farmId,
+      isDark: Theme.of(context).brightness == Brightness.dark,
+      nativePeriods: periods,
+      initialAnimalIds: animalIds,
+      tipoAnimalIdInicial: typeId,
+      cycleId: cycleId,
+      saleOnly: true,
+      requireNativePeriod: true,
+    ),
+  );
 
   Future<void> _selectJoinedOn(
     BuildContext context,
@@ -220,11 +366,55 @@ class FinanceCycleAnimalsSection extends ConsumerWidget {
     required List<String> selectedAnimalIds,
     required DateTime soldOn,
   }) async {
+    final actionFarm = farmId;
+    final actionCycle = cycleId;
+    try {
+      final periods = await ref
+          .read(groupMeatRepositoryProvider)
+          .periods(farmId);
+      if (!context.mounted || farmId != actionFarm || cycleId != actionCycle) {
+        return;
+      }
+      final inventory = await ref
+          .read(animalesRepositoryProvider)
+          .getAnimales(farmId);
+      if (!context.mounted || farmId != actionFarm || cycleId != actionCycle) {
+        return;
+      }
+      final selected = inventory
+          .where((a) => selectedAnimalIds.contains(a.id))
+          .toList();
+      if (selected.length != selectedAnimalIds.length) {
+        throw ArgumentError('Sale selection changed');
+      }
+      final period = nativeSalePeriod(farmId, selected, periods);
+      if (period != null) {
+        await _physicalSale(
+          context,
+          periods,
+          animalIds: selectedAnimalIds,
+          typeId: selected.first.tipoAnimalId,
+        );
+        return;
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(animalMutationError(error, context.l10n))),
+        );
+      }
+      return;
+    }
     final draft = await showFinanceCycleSaleDialog(
       context,
       selectedCount: selectedAnimalIds.length,
     );
-    if (draft == null || !context.mounted) return;
+    if (draft == null ||
+        !context.mounted ||
+        farmId != actionFarm ||
+        cycleId != actionCycle) {
+      return;
+    }
     await ref
         .read(financeCycleWorkspaceMutationsProvider(farmId, cycleId).notifier)
         .recordCycleAnimalSale(

@@ -1,4 +1,14 @@
 abstract final class AppWidgetKeys {
+  static const groupMeatSaleKg = 'groups.meat.sale.kg';
+  static const cyclePhysicalSale = 'cycles.physical.sale';
+  static String groupFoodPeriod(String? groupId) =>
+      'groups.food.period.$groupId';
+  static const groupMeatBaselinePurpose = 'groups.meat.baseline.purpose';
+  static const groupMeatBaselineSubmit = 'groups.meat.baseline.submit';
+  static String groupMeatBaselineCost(String id) =>
+      'groups.meat.baseline.cost.$id';
+  static String groupMeatBaselineAction(String id) =>
+      'groups.meat.baseline.action.$id';
   static const eggPages = 'eggs.pages';
   static const eggFormSheet = 'eggs.form.sheet';
   static const eggFormDragHandle = 'eggs.form.drag-handle';
@@ -304,6 +314,8 @@ abstract final class AppWidgetKeys {
   static String financeBreakEvenMetric(String mixtureId, String role) {
     return 'finances.balance.metric.$mixtureId.$role';
   }
+
+  static const bajaGroupFilter = 'animals.baja.group-filter';
 
   static String financeBreakEvenPeriod(String mixtureId) {
     return 'finances.balance.period.$mixtureId';

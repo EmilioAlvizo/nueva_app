@@ -193,6 +193,7 @@ final class SupabaseComidaRepository implements ComidaRepository {
 
   static const _mixtureSelect = '''
     id,granja_id,fecha_inicio,fecha_termino,created_at,updated_at,grupo_id,
+    group_meat_period_id,group_feed_meat_exempt,
     grupos(nombre),
     mezcla_comida(
       id,cantidad,

@@ -1,12 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+import '../../../core/supabase/native_mutation_failure.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../shared/widgets/compact_form_controls.dart';
 import '../comida_models.dart';
 import '../comida_provider.dart';
 import '/features/settings/presentation/providers/theme_provider.dart';
+import '../../../core/extensions/localization_extension.dart';
+import '../../animales/group_meat_providers.dart';
+import '../../finanzas/domain/entities/group_economics.dart';
+import '../group_feed_operation.dart';
 
 class MixtureFormSheet extends ConsumerStatefulWidget {
   const MixtureFormSheet({
@@ -15,12 +20,18 @@ class MixtureFormSheet extends ConsumerStatefulWidget {
     required this.categories,
     required this.groups,
     this.mixture,
+    this.periods = const [],
+    this.purposeLabels = const {},
+    this.nativeContext,
   });
 
   final String farmId;
   final List<FoodCategory> categories;
   final List<FoodGroup> groups;
   final FoodMixture? mixture;
+  final List<GroupEconomicsPeriod> periods;
+  final Map<String, String> purposeLabels;
+  final GroupFeedEditContext? nativeContext;
 
   @override
   ConsumerState<MixtureFormSheet> createState() => _MixtureFormSheetState();
@@ -37,10 +48,26 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
   DateTime? _endDate;
   String? _groupId;
   String? _categoryId;
+  GroupFeedOperation? _pendingNative;
   int _step = 0;
   List<MixtureIngredientInput?> _ingredients = [];
 
   bool get _isEditing => widget.mixture != null;
+  List<GroupEconomicsPeriod> get _eligiblePeriods => widget.periods
+      .where(
+        (period) =>
+            period.farmId == widget.farmId &&
+            period.groupId == _groupId &&
+            period.source == GroupMetricsSource.live &&
+            period.closedOn == null,
+      )
+      .toList();
+  bool get _invalidTarget =>
+      !_isEditing &&
+      (_eligiblePeriods.length > 1 ||
+          _eligiblePeriods.any(
+            (period) => !widget.purposeLabels.containsKey(period.purposeId),
+          ));
   int get _ingredientIndex => _step - 1;
   List<FoodCategory> get _selectableCategories {
     final categories = <String, FoodCategory>{
@@ -98,55 +125,64 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
     final themeMode = ref.watch(themeProvider);
     final isDark = themeMode == AppThemeMode.dark;
     final mutation = ref.watch(foodMutationsProvider);
+    final nativeMutation = ref.watch(groupMeatMutationProvider(widget.farmId));
+    final busy = mutation.isLoading || nativeMutation.isLoading;
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final availableHeight = MediaQuery.sizeOf(context).height - keyboard;
     final height = availableHeight.clamp(0.0, double.infinity) * 0.92;
 
-    return AnimatedPadding(
-      duration: const Duration(milliseconds: 200),
-      padding: EdgeInsets.only(bottom: keyboard),
-      child: Material(
-        key: const ValueKey('mixture-form-sheet'),
-        color: isDark ? AppColors.bg : AppColors.bgLight,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
-        clipBehavior: Clip.antiAlias,
-        child: SafeArea(
-          top: false,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: height),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 10),
-                const _DragHandle(),
-                _Header(
-                  title: _step == 0
-                      ? (_isEditing ? 'Editar mezcla' : 'Nueva mezcla')
-                      : 'Ingrediente ${_ingredientIndex + 1} de ${_ingredients.length}',
-                  onClose: mutation.isLoading
-                      ? null
-                      : () => Navigator.pop(context),
-                ),
-                if (_step > 0)
-                  LinearProgressIndicator(
-                    value: (_ingredientIndex + 1) / _ingredients.length,
-                    minHeight: 3,
-                    color: AppColors.naranjao,
-                    backgroundColor: AppColors.bgCard,
+    return PopScope(
+      canPop: _pendingNative == null,
+      child: AnimatedPadding(
+        duration: const Duration(milliseconds: 200),
+        padding: EdgeInsets.only(bottom: keyboard),
+        child: Material(
+          key: const ValueKey('mixture-form-sheet'),
+          color: isDark ? AppColors.bg : AppColors.bgLight,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
+          clipBehavior: Clip.antiAlias,
+          child: SafeArea(
+            top: false,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: height),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  const _DragHandle(),
+                  _Header(
+                    title: _step == 0
+                        ? (_isEditing ? 'Editar mezcla' : 'Nueva mezcla')
+                        : 'Ingrediente ${_ingredientIndex + 1} de ${_ingredients.length}',
+                    onClose: busy || _pendingNative != null
+                        ? null
+                        : () => Navigator.pop(context),
                   ),
-                Flexible(
-                  fit: FlexFit.loose,
-                  child: SingleChildScrollView(
-                    key: const ValueKey('mixture-form-scroll-view'),
-                    keyboardDismissBehavior:
-                        ScrollViewKeyboardDismissBehavior.onDrag,
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-                    child: _step == 0
-                        ? _metadataStep(mutation)
-                        : _ingredientStep(mutation),
+                  if (_step > 0)
+                    LinearProgressIndicator(
+                      value: (_ingredientIndex + 1) / _ingredients.length,
+                      minHeight: 3,
+                      color: AppColors.naranjao,
+                      backgroundColor: AppColors.bgCard,
+                    ),
+                  Flexible(
+                    fit: FlexFit.loose,
+                    child: SingleChildScrollView(
+                      key: const ValueKey('mixture-form-scroll-view'),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                      child: _step == 0
+                          ? _metadataStep(
+                              busy ? const AsyncLoading<void>() : mutation,
+                            )
+                          : _ingredientStep(
+                              busy ? const AsyncLoading<void>() : mutation,
+                            ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -187,10 +223,25 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
           itemLabelBuilder: (id) =>
               widget.groups.firstWhere((group) => group.id == id).name,
           itemKeyBuilder: (id) => ValueKey('mixture-group-option-$id'),
-          onChanged: (value) => setState(() => _groupId = value),
+          onChanged: widget.nativeContext != null || _pendingNative != null
+              ? null
+              : (value) => setState(() => _groupId = value),
           hintText: 'Selecciona un grupo',
           validator: (value) => value == null ? 'Selecciona un grupo.' : null,
         ),
+        if (widget.nativeContext != null) Text(context.l10n.groupFoodCaptured),
+        if (_invalidTarget)
+          Text(context.l10n.animalMutationInvalid)
+        else if (!_isEditing && _eligiblePeriods.length == 1)
+          Text(
+            context.l10n.groupFoodPeriodLabel(
+              widget.purposeLabels[_eligiblePeriods.single.purposeId]!,
+              _eligiblePeriods.single.startsOn.toIso8601String().substring(
+                0,
+                10,
+              ),
+            ),
+          ),
         const SizedBox(height: 16),
         CompactLabeledField(
           key: const ValueKey('mixture-ingredient-count-field'),
@@ -198,6 +249,7 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
           child: TextFormField(
             keyboardType: TextInputType.number,
             controller: _countController,
+            readOnly: _pendingNative != null,
             autovalidateMode: AutovalidateMode.onUserInteraction,
             decoration: compactInputDecoration(context, hintText: 'ej. 3'),
             validator: (value) => FoodValidation.ingredientCount(
@@ -258,7 +310,9 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
             itemKeyBuilder: (id) => ValueKey('category-option-$id'),
             hintText: 'Selecciona una categoría',
             prefixIcon: const Icon(Icons.sell_outlined),
-            onChanged: (value) => setState(() => _categoryId = value),
+            onChanged: _pendingNative != null
+                ? null
+                : (value) => setState(() => _categoryId = value),
             validator: (value) =>
                 value == null ? 'Selecciona una categoría.' : null,
           ),
@@ -268,6 +322,7 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
             child: TextFormField(
               key: const ValueKey('mixture-quantity-field'),
               controller: _quantityController,
+              readOnly: _pendingNative != null,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -291,6 +346,7 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
             child: TextFormField(
               key: const ValueKey('mixture-price-field'),
               controller: _costController,
+              readOnly: _pendingNative != null,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
               ),
@@ -352,6 +408,7 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
   }
 
   void _continueFromMetadata() {
+    if (_invalidTarget) return;
     if (!_metadataKey.currentState!.validate()) return;
     if (_endDate != null &&
         _dateOnly(_endDate!).isBefore(_dateOnly(_startDate))) {
@@ -377,6 +434,10 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
   }
 
   Future<void> _continueIngredient() async {
+    if (_pendingNative != null) {
+      await _save();
+      return;
+    }
     if (!_ingredientKey.currentState!.validate()) return;
     final ingredient = MixtureIngredientInput(
       categoryId: _categoryId!,
@@ -407,6 +468,7 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
   }
 
   void _back() {
+    if (_pendingNative != null) return;
     setState(() {
       if (_ingredientIndex == 0) {
         _step = 0;
@@ -429,36 +491,77 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
   }
 
   Future<void> _save() async {
-    final input = MixtureInput(
-      mixtureId: _mixtureId,
-      farmId: widget.farmId,
-      groupId: _groupId!,
-      startDate: _startDate,
-      endDate: _isEditing ? _endDate : null,
-      expectedUpdatedAt: widget.mixture?.updatedAt,
-      ingredients: _ingredients.whereType<MixtureIngredientInput>().toList(),
-    );
-    final error = input.validate();
-    if (error != null) {
-      _snack(error, isError: true);
-      return;
-    }
+    final context = this.context;
     try {
+      // An uncertain operation owns its payload, even if the catalog changes.
+      if (_pendingNative case final request?) {
+        await ref
+            .read(groupMeatMutationProvider(widget.farmId).notifier)
+            .writeFeed(request);
+        if (!context.mounted) return;
+        Navigator.pop(context);
+        return;
+      }
+      if (_invalidTarget) {
+        _snack(context.l10n.animalMutationInvalid, isError: true);
+        return;
+      }
+      final input = MixtureInput(
+        mixtureId: _mixtureId,
+        farmId: widget.farmId,
+        groupId: _groupId!,
+        startDate: _startDate,
+        endDate: _isEditing ? _endDate : null,
+        expectedUpdatedAt: widget.mixture?.updatedAt,
+        ingredients: _ingredients.whereType<MixtureIngredientInput>().toList(),
+      );
+      final error = input.validate();
+      if (error != null) {
+        _snack(error, isError: true);
+        return;
+      }
+      if (widget.nativeContext != null ||
+          (!_isEditing && _eligiblePeriods.isNotEmpty)) {
+        final request = _pendingNative ??= switch (widget.nativeContext) {
+          final native? => GroupFeedOperation.update(
+            context: native,
+            input: input,
+          ),
+          null => GroupFeedOperation.create(
+            period: _eligiblePeriods.single,
+            input: input,
+          ),
+        };
+        await ref
+            .read(groupMeatMutationProvider(widget.farmId).notifier)
+            .writeFeed(request);
+        if (!context.mounted) return;
+        Navigator.pop(context);
+        return;
+      }
       final notifier = ref.read(foodMutationsProvider.notifier);
       if (widget.mixture case final mixture?) {
         await notifier.updateMixture(mixtureId: mixture.id, input: input);
       } else {
         await notifier.createMixture(input);
       }
-      if (!mounted) return;
+      if (!context.mounted) return;
       Navigator.pop(context);
       _snack(_isEditing ? 'Mezcla actualizada.' : 'Mezcla creada.');
     } catch (error) {
-      if (mounted) _snack(_errorMessage(error), isError: true);
+      if (!context.mounted) return;
+      if (isConfirmedNativeRejection(error)) {
+        setState(() => _pendingNative = null);
+        if (error is PostgrestException && error.code == '40001') {
+          Navigator.pop(context);
+        }
+      }
+      _snack(_errorMessage(error), isError: true);
     }
   }
 
   Future<void> _pickDate({required bool isEndDate}) async {
+    if (_pendingNative != null) return;
     final initial = isEndDate ? (_endDate ?? _startDate) : _startDate;
     final selected = await showDatePicker(
       context: context,
@@ -485,15 +588,11 @@ class _MixtureFormSheetState extends ConsumerState<MixtureFormSheet> {
     );
   }
 
-  static String _errorMessage(Object error) => switch (error) {
-    PostgrestException(:final message) => message,
-    ArgumentError(:final message) => '$message',
-    _ => 'No se pudo guardar la mezcla.',
-  };
+  String _errorMessage(Object error) => context.l10n.groupMeatMutationError;
 
   static String _decimalText(double value) => value == value.roundToDouble()
       ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(2);
+      : value.toString();
 }
 
 class _Header extends StatelessWidget {
